@@ -1,0 +1,38 @@
+[package]
+name = "copia-app"
+version = "0.1.0"
+edition = "2024"
+description = "CoPIA: one window per agent, where a human and a familiar look at the same thing. Reads through Syrinx."
+
+[[bin]]
+name = "copia-app"
+path = "src/main.rs"
+
+# The soul's eye and hand on the shared screen.
+[[bin]]
+name = "cosee"
+path = "src/bin/cosee.rs"
+
+# The soul's making hand: sends prompts and pictures to Horae's queue.
+[[bin]]
+name = "coquette"
+path = "src/bin/coquette.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "net", "sync", "fs", "process", "io-util"] }
+clap = { version = "4", features = ["derive", "wrap_help"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+# http-only: every hop this binary makes is to a daemon on this machine.
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+open = "5"
+# The squad's shared token check (tr1pl3x). Same pin as syrinx and pan.
+tessera = { git = "https://github.com/repolex-ai/tessera", rev = "1142eb6" }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
