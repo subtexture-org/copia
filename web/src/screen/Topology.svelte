@@ -3,10 +3,10 @@
   // three traces across the turns, then each turn's text with its entity
   // mentions marked and an arc for each relation between two mentions.
   // Mention offsets are Unicode code points, so text is cut by code point.
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { getTopology, type Topology, type TopologyTurn, type Relation } from './api'
 
-  let { soul }: { soul: string } = $props()
+  let { soul, name }: { soul: string; name: string } = $props()
 
   let found = $state<Topology | null>(null)
   let error = $state<string | null>(null)
@@ -15,6 +15,10 @@
   /** Turns first seen after the panel opened, to mark as they arrive. */
   let arrived = $state<Set<string>>(new Set())
   let list = $state<HTMLElement>()
+  /** Turn cards drawn at once; the strip always shows every turn. */
+  const SHOWN = 60
+  /** Index of the first turn card drawn. */
+  let from = $state(0)
   /** The entity under the pointer: every mention of it is lit. */
   let lit = $state<string | null>(null)
   /** Two turns joined by a relation the person pointed at or clicked. */
@@ -22,18 +26,21 @@
 
   async function pull() {
     try {
-      const got = await getTopology(soul)
+      const got = await getTopology(soul, found?.status?.computed_at)
       error = null
       checked = Date.now()
-      const nearEnd = list ? list.scrollHeight - list.scrollTop - list.clientHeight < 80 : false
+      if (got === null) return
+      const atEnd = !found || (from + SHOWN >= found.turns.length && (list ? list.scrollHeight - list.scrollTop - list.clientHeight < 80 : true))
       if (found) {
         const had = new Set(found.turns.map((t) => t.id))
-        const fresh = got.turns.filter((t) => !had.has(t.id)).map((t) => t.id)
-        if (fresh.length) arrived = new Set(fresh)
-        else if (JSON.stringify(got) === JSON.stringify(found)) return
+        arrived = new Set(got.turns.filter((t) => !had.has(t.id)).map((t) => t.id))
       }
       found = got
-      if (nearEnd) requestAnimationFrame(() => list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }))
+      if (atEnd) {
+        from = Math.max(0, got.turns.length - SHOWN)
+        await tick()
+        list?.scrollTo({ top: list.scrollHeight })
+      }
     } catch (e) {
       error = String((e as Error).message ?? e)
     }
@@ -53,7 +60,9 @@
 
   const ago = (ms: number) => `${Math.max(0, Math.round((now - ms) / 1000))} s ago`
   const turns = $derived(found?.turns ?? [])
-  const measured = $derived(turns.filter((t) => t.measured).length)
+  const shown = $derived(turns.slice(from, from + SHOWN))
+  /** A turn number shown under the strip every `every` turns. */
+  const every = $derived(turns.length <= 40 ? 1 : Math.ceil(turns.length / 200) * 10)
 
   // The strip. One x per turn; the three traces share one height scale.
   const W = 980, H = 150, LEFT = 44, RIGHT = 16, TOP = 14, FLOOR = 124
@@ -67,7 +76,7 @@
     const out: { i: number; author: string }[] = []
     let last: string | null = null
     turns.forEach((t, i) => {
-      if (t.role !== 'assistant') return
+      if (t.speaker !== 'assistant') return
       if (last !== null && t.author !== last) out.push({ i, author: t.author })
       last = t.author
     })
@@ -77,8 +86,18 @@
   const number = $derived(new Map(turns.map((t, i) => [t.id, i + 1])))
   /** The turn `span` turns before turn `i`, if it is on the page. */
   const back = (i: number, span: number) => turns[i - span]?.id
-  function goTo(id: string) {
+  async function goTo(id: string) {
+    const i = (number.get(id) ?? 0) - 1
+    if (i < 0) return
+    if (i < from || i >= from + SHOWN) {
+      from = Math.max(0, Math.min(i - 5, turns.length - SHOWN))
+      await tick()
+    }
     list?.querySelector(`[data-turn="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  function page(by: number) {
+    from = Math.max(0, Math.min(from + by, turns.length - SHOWN))
+    list?.scrollTo({ top: 0 })
   }
 
   /** A turn's text cut into plain runs and mentions. Overlapping mentions: the first wins. */
@@ -164,12 +183,17 @@
     <p class="state">
       {#if error}<span class="err">{error}</span>
       {:else if !found}Asking for findings…
+      {:else if !found.status}
+        Ravel has not measured {name}'s newest conversation, so there is nothing to draw. Ravel measures only when asked: <code>ravel topology {name} latest</code>.
+        Asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
       {:else}
-        <b>{turns.length}</b> turns, <b>{measured}</b> measured by <b>{found.extractor || 'an unnamed extractor'}</b>.
-        Read from {found.source}. Asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
+        <b>{turns.length.toLocaleString()}</b> turns of {name}'s newest conversation, measured by <b>{found.status.reader}</b> version {found.status.version}
+        with the <b>{found.status.backend}</b> mention finder at {new Date(found.status.computed_at).toLocaleString()}.
+        Only turns someone wrote are measured; tool output and harness notices are left out. Turns said after that time are not measured until Ravel is asked again.
+        Read from Ravel through Syrinx; asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
       {/if}
     </p>
-    {#if found}
+    {#if found?.status}
       <p class="key">
         <span class="exp" title="ΔS, F open, ΔH and the turn labels are weighted scores with first-guess weights and cutoffs, tried on one conversation. The counts (bridges, turns back, withdrawn), the mentions and the relations are plain facts of the graph.">experimental scores</span>
         <span><i style="background:#34d399"></i><b>ΔS</b> structure gained: new relations that join this turn to earlier, separate parts of the conversation</span>
@@ -193,6 +217,7 @@
           {/each}
           <line x1={x((number.get(pair[0]) ?? 1) - 1)} y1={TOP - 4} x2={x((number.get(pair[1]) ?? 1) - 1)} y2={TOP - 4} class="pair-line" />
         {/if}
+        {#if turns.length > SHOWN}<rect x={x(from) - 2} y={TOP - 8} width={x(Math.min(turns.length, from + SHOWN) - 1) - x(from) + 4} height={FLOOR - TOP + 8} class="window" />{/if}
         <polyline points={trace('delta_h')} class="h" />
         <polyline points={trace('f_open')} class="f" />
         <polyline points={trace('delta_s')} class="s" />
@@ -204,7 +229,7 @@
               <rect x={x(i) - 6} y={TOP} width="12" height={FLOOR - TOP + 14} fill="transparent" />
               {#if t.measured.bridges > 0}<circle cx={x(i)} cy={y(t.measured.delta_s)} r="4.2" class="dot-s" class:pulse={arrived.has(t.id)} />{/if}
               {#if t.measured.retractions > 0}<circle cx={x(i)} cy={FLOOR + 9} r="4" class="dot-r" class:pulse={arrived.has(t.id)} />{/if}
-              <text x={x(i)} y={H - 2} class="tick" text-anchor="middle">{turns.length <= 40 || (i + 1) % 10 === 0 ? i + 1 : ''}</text>
+              <text x={x(i)} y={H - 2} class="tick" text-anchor="middle">{(i + 1) % every === 0 ? i + 1 : ''}</text>
             </g>
           {/if}
         {/each}
@@ -213,11 +238,14 @@
   </div>
 
   <div class="list" bind:this={list}>
-    {#each turns as t, i (t.id)}
-      <section class="turn {t.role === 'assistant' ? 'assistant' : 'human'}" class:arrived={arrived.has(t.id) && !!t.measured && t.measured.label !== 'steady'} class:paired={pair?.includes(t.id)} data-turn={t.id}>
+    {#if from > 0}<button class="more" onclick={() => page(-SHOWN)}>show the {Math.min(SHOWN, from)} turns before turn {from + 1}</button>{/if}
+    {#each shown as t, k (t.id)}
+      {@const i = from + k}
+      <section class="turn {t.speaker}" class:arrived={arrived.has(t.id) && !!t.measured && t.measured.label !== 'steady'} class:paired={pair?.includes(t.id)} data-turn={t.id}>
         <header>
           <span class="n">turn {i + 1}</span>
           <span class="who">{t.author}</span>
+          {#if t.at}<span class="when">{new Date(t.at).toLocaleString()}</span>{/if}
           {#if !t.measured}
             <span class="pill wait">not measured yet</span>
           {:else}
@@ -244,6 +272,7 @@
         {/each}
       </section>
     {/each}
+    {#if from + SHOWN < turns.length}<button class="more" onclick={() => page(SHOWN)}>show the turns after turn {from + SHOWN}</button>{/if}
   </div>
 </div>
 
@@ -282,6 +311,11 @@
   .list { flex: 1; min-height: 0; overflow: auto; padding: 1rem 0.9rem 3rem; }
   .turn { border-left: 3px solid #38bdf8; padding: 0.5rem 1rem 0.8rem; margin: 0 0 1.1rem; background: #0f141d; border-radius: 0 8px 8px 0; }
   .turn.assistant { border-left-color: #a78bfa; }
+  .turn.peer { border-left-color: #fb923c; }
+  .when { color: #64748b; }
+  .window { fill: rgba(148, 163, 184, 0.1); stroke: #475569; stroke-width: 0.6; }
+  .more { display: block; margin: 0 auto 1rem; font: 0.72rem var(--mono); color: #7dd3fc; background: #0f141d; border: 1px solid #1e293b; border-radius: 6px; padding: 0.3rem 0.8rem; cursor: pointer; }
+  .state code { font-family: var(--mono); color: #e2e8f0; }
   .turn.arrived { animation: arrive 3s ease-out; }
   @keyframes arrive { from { background: #1c2a3f; } to { background: #0f141d; } }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; font: 0.72rem var(--mono); color: #94a3b8; }

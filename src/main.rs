@@ -50,11 +50,6 @@ struct Args {
     #[arg(long)]
     no_open: bool,
 
-    /// Folder of sample `spectral-spo` findings (`*_turns.json` beside
-    /// `*_expected.jsonl`) for the topology panel, until ravel serves them.
-    #[arg(long)]
-    topology_sample: Option<PathBuf>,
-
     /// Open the browser on a running CoPIA and log it in with the secret from
     /// its 0600 file. Starts no server.
     #[arg(long)]
@@ -81,7 +76,7 @@ struct Shell {
     screens: screen::Screens,
     ledger: tee::Ledger,
     pand: pand::Pand,
-    topology_sample: Option<PathBuf>,
+    topology: topology::Topologies,
     port: u16,
     web_dir: PathBuf,
 }
@@ -121,7 +116,7 @@ async fn main() {
         ledger: tee::Ledger::default(),
         screens: screen::Screens::kept_in(callers::secret_file().with_file_name("screens.json")),
         pand: pand::Pand::new(&args.pand),
-        topology_sample: args.topology_sample.clone(),
+        topology: topology::Topologies::default(),
         port: args.port,
         web_dir: web_dir.clone(),
     });
@@ -716,16 +711,27 @@ async fn api_wordmatch(State(s): S, Extension(caller): Extension<Caller>, AxPath
     }
 }
 
-/// The `spectral-spo` findings for a conversation. See `topology.rs`.
-async fn api_topology(State(s): S, Extension(caller): Extension<Caller>, AxPath(id): AxPath<String>) -> Response {
-    if let Err(no) = may_ask_about(&caller, &id) {
-        return no;
-    }
-    let Some(dir) = &s.topology_sample else {
-        return err(StatusCode::NOT_IMPLEMENTED, "ravel does not serve topology findings yet, and CoPIA was started without --topology-sample");
+/// ravel's `spectral-spo` findings for this soul's newest conversation. See
+/// `topology.rs`. With `?have=<computed_at>` matching, answers null.
+async fn api_topology(State(s): S, Extension(caller): Extension<Caller>, AxPath(id): AxPath<String>, Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
+    let id = match may_ask_about(&caller, &id) {
+        Ok(id) => id,
+        Err(no) => return no,
     };
-    match topology::from_sample(dir) {
-        Ok(t) => Json(t).into_response(),
+    let name = match syrinx_name(&id) {
+        Ok(n) => n,
+        Err(no) => return no,
+    };
+    let squad = match souls::squads() {
+        Ok(all) => all.iter().find(|(genesis, _)| genesis.starts_with(&id)).map(|(_, q)| q.clone()),
+        Err(e) => return err(StatusCode::BAD_GATEWAY, e),
+    };
+    let Some(squad) = squad else {
+        return err(StatusCode::NOT_FOUND, "that soul has no squad on this machine, and a store is named by squad and user name");
+    };
+    match s.topology.now(&s.syrinx, &format!("{squad}/{name}"), caller.onward()).await {
+        Ok(t) if t.status.as_ref().is_some_and(|st| q.get("have") == Some(&st.computed_at)) => Json(Value::Null).into_response(),
+        Ok(t) => Json(&*t).into_response(),
         Err(e) => err(StatusCode::BAD_GATEWAY, e),
     }
 }

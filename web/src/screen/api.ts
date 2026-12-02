@@ -158,16 +158,21 @@ export interface Relation {
 export interface TopologyTurn {
   id: string
   role: string
+  speaker: 'assistant' | 'human' | 'peer'
   author: string
+  at: string
   text: string
-  /** Null until the extractor has measured the turn. */
+  /** Null if ravel sent the turn without numbers. */
   measured: Measured | null
   mentions: { start: number; end: number; entity: string; kind: string }[]
   relations: Relation[]
 }
 export interface Topology {
-  source: string
-  extractor: string
+  /** Null when ravel has not measured the soul's newest conversation. */
+  status: { reader: string; version: string; backend: string; computed_at: string; through_event_id: string; turns: number } | null
+  /** Measured turns only: fewer than the transcript's. */
   turns: TopologyTurn[]
 }
-export const getTopology = (soul: string) => call<Topology>(`/api/squad/${soul}/topology`)
+/** Null when ravel has not measured again since `have` (a `computed_at`). */
+export const getTopology = (soul: string, have?: string) =>
+  call<Topology | null>(`/api/squad/${soul}/topology${have ? `?have=${encodeURIComponent(have)}` : ''}`)

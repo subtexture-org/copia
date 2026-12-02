@@ -220,7 +220,7 @@
           {:else if p.kind === 'wordmatch'}
             <WordMatch {soul} {name} />
           {:else if p.kind === 'topology'}
-            <Topology {soul} />
+            <Topology {soul} {name} />
           {:else if p.kind === 'set'}
             <SetView {soul} set={p.body} info={info[p.id] ?? false} active={p.id === top} onlook={(id) => look(p, id)} />
           {:else}
