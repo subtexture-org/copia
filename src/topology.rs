@@ -173,9 +173,9 @@ pub struct Status {
 }
 
 /// Builds the page's answer from the result rows of ravel's three topology
-/// queries (SPARQL JSON bindings) and each turn's text by turn id. A turn
+/// queries (SPARQL JSON bindings). A turn
 /// past `computed_through` is left unmeasured even if a row carries numbers.
-pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], texts: &HashMap<String, String>, status: &Status) -> Topology {
+pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], status: &Status) -> Topology {
     let s = |row: &Value, k: &str| row.pointer(&format!("/{k}/value")).and_then(Value::as_str).unwrap_or("").to_string();
     let n = |row: &Value, k: &str| row.pointer(&format!("/{k}/value")).and_then(Value::as_str).and_then(|v| v.parse::<f64>().ok());
     let u = |row: &Value, k: &str| n(row, k).unwrap_or(0.0) as usize;
@@ -199,7 +199,7 @@ pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], t
                 }),
                 _ => None,
             };
-            Turn { text: texts.get(&id).cloned().unwrap_or_default(), id, role: s(r, "role"), author: s(r, "author"), measured, mentions: vec![], relations: vec![] }
+            Turn { text: s(r, "text"), id, role: s(r, "role"), author: s(r, "author"), measured, mentions: vec![], relations: vec![] }
         })
         .collect();
     let at: HashMap<String, usize> = out.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
@@ -271,13 +271,12 @@ mod tests {
     fn query_rows_build_the_same_answer_and_a_turn_past_the_computed_count_is_unmeasured() {
         use serde_json::json;
         let v = |x: &str| json!({ "value": x });
-        let turn = |id: &str, i: &str| json!({"event_id": v(id), "turn_index": v(i), "role": v("user"), "author": v("asker"), "regime": v("regime/steady"), "delta_s": v("0.5"), "f_open": v("1.25"), "delta_h": v("0"), "bridges": v("0"), "retractions": v("1"), "max_span": v("1"), "fiedler": v("1.0")});
+        let turn = |id: &str, i: &str| json!({"event_id": v(id), "turn_index": v(i), "role": v("user"), "author": v("asker"), "text": v("first"), "regime": v("regime/steady"), "delta_s": v("0.5"), "f_open": v("1.25"), "delta_h": v("0"), "bridges": v("0"), "retractions": v("1"), "max_span": v("1"), "fiedler": v("1.0")});
         let turns = [turn("t2", "1"), turn("t1", "0")];
         let mentions = [json!({"event_id": v("t1"), "start": v("8"), "end": v("12"), "event_type": v("entity/concept"), "canonical": v("pump")})];
         let relations = [json!({"event_id": v("t1"), "subj": v("pump"), "pred": v("feeds"), "obj": v("tank"), "polarity": v("retract"), "head_start": v("8"), "head_end": v("12"), "tail_start": v("22"), "tail_end": v("28"), "channel": v("retract"), "span_turns": v("1"), "supersedes_event_id": v("t0"), "supersedes_subj": v("pump"), "supersedes_pred": v("feeds"), "supersedes_obj": v("tank")})];
-        let texts = HashMap::from([("t1".to_string(), "first".to_string())]);
         let status = Status { computed_through: 1, finder: "pattern".into(), version: "1".into() };
-        let t = from_bindings(&turns, &mentions, &relations, &texts, &status);
+        let t = from_bindings(&turns, &mentions, &relations, &status);
         assert_eq!(t.turns.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["t1", "t2"]);
         assert_eq!(t.turns[0].measured.as_ref().unwrap().f_open, 1.25);
         assert!(t.turns[1].measured.is_none());
