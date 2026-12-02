@@ -162,6 +162,75 @@ pub fn from_rows(turns: &str, rows: &str) -> Result<Topology, String> {
     Ok(Topology { source: String::new(), extractor, turns: out })
 }
 
+/// How far the extractor has got with a conversation.
+#[derive(Serialize, Debug, PartialEq, Default)]
+pub struct Status {
+    /// How many turns were measured, in conversation order from the first.
+    pub computed_through: usize,
+    /// "pattern" or "gliner".
+    pub finder: String,
+    pub version: String,
+}
+
+/// Builds the page's answer from the result rows of ravel's three topology
+/// queries (SPARQL JSON bindings) and each turn's text by turn id. A turn
+/// past `computed_through` is left unmeasured even if a row carries numbers.
+pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], texts: &HashMap<String, String>, status: &Status) -> Topology {
+    let s = |row: &Value, k: &str| row.pointer(&format!("/{k}/value")).and_then(Value::as_str).unwrap_or("").to_string();
+    let n = |row: &Value, k: &str| row.pointer(&format!("/{k}/value")).and_then(Value::as_str).and_then(|v| v.parse::<f64>().ok());
+    let u = |row: &Value, k: &str| n(row, k).unwrap_or(0.0) as usize;
+    let mut rows: Vec<&Value> = turns.iter().collect();
+    rows.sort_by_key(|r| u(r, "turn_index"));
+    let mut out: Vec<Turn> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let id = s(r, "event_id");
+            let measured = match (i < status.computed_through, n(r, "delta_s")) {
+                (true, Some(delta_s)) => Some(Measured {
+                    label: s(r, "regime").trim_start_matches("regime/").to_string(),
+                    delta_s,
+                    f_open: n(r, "f_open").unwrap_or(0.0),
+                    delta_h: n(r, "delta_h").unwrap_or(0.0),
+                    bridges: u(r, "bridges") as u32,
+                    retractions: u(r, "retractions") as u32,
+                    max_span: u(r, "max_span") as u32,
+                    fiedler: n(r, "fiedler").unwrap_or(0.0),
+                }),
+                _ => None,
+            };
+            Turn { text: texts.get(&id).cloned().unwrap_or_default(), id, role: s(r, "role"), author: s(r, "author"), measured, mentions: vec![], relations: vec![] }
+        })
+        .collect();
+    let at: HashMap<String, usize> = out.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
+    for r in mentions {
+        let Some(&i) = at.get(&s(r, "event_id")) else { continue };
+        out[i].mentions.push(Mention { start: u(r, "start"), end: u(r, "end"), entity: s(r, "canonical"), kind: s(r, "event_type").trim_start_matches("entity/").to_string() });
+    }
+    for r in relations {
+        let Some(&i) = at.get(&s(r, "event_id")) else { continue };
+        let withdraws = match s(r, "supersedes_event_id") {
+            turn if turn.is_empty() => None,
+            turn => Some(Withdrawn { turn, subj: s(r, "supersedes_subj"), pred: s(r, "supersedes_pred"), obj: s(r, "supersedes_obj") }),
+        };
+        out[i].relations.push(Relation {
+            subj: s(r, "subj"),
+            pred: s(r, "pred"),
+            obj: s(r, "obj"),
+            polarity: s(r, "polarity"),
+            channel: s(r, "channel"),
+            span: u(r, "span_turns") as u32,
+            head: (u(r, "head_start"), u(r, "head_end")),
+            tail: (u(r, "tail_start"), u(r, "tail_end")),
+            withdraws,
+        });
+    }
+    for t in &mut out {
+        t.mentions.sort_by_key(|m| (m.start, m.end));
+    }
+    Topology { source: format!("ravel, mention finder \"{}\", extractor version {}", status.finder, status.version), extractor: "spectral-spo".into(), turns: out }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +265,24 @@ mod tests {
     fn a_finding_for_an_unknown_turn_is_refused_with_its_line() {
         let row = r#"{"kind": "regime", "event_id": "t9", "signal": {}}"#;
         assert!(from_rows(TURNS, row).unwrap_err().contains("line 1"));
+    }
+
+    #[test]
+    fn query_rows_build_the_same_answer_and_a_turn_past_the_computed_count_is_unmeasured() {
+        use serde_json::json;
+        let v = |x: &str| json!({ "value": x });
+        let turn = |id: &str, i: &str| json!({"event_id": v(id), "turn_index": v(i), "role": v("user"), "author": v("asker"), "regime": v("regime/steady"), "delta_s": v("0.5"), "f_open": v("1.25"), "delta_h": v("0"), "bridges": v("0"), "retractions": v("1"), "max_span": v("1"), "fiedler": v("1.0")});
+        let turns = [turn("t2", "1"), turn("t1", "0")];
+        let mentions = [json!({"event_id": v("t1"), "start": v("8"), "end": v("12"), "event_type": v("entity/concept"), "canonical": v("pump")})];
+        let relations = [json!({"event_id": v("t1"), "subj": v("pump"), "pred": v("feeds"), "obj": v("tank"), "polarity": v("retract"), "head_start": v("8"), "head_end": v("12"), "tail_start": v("22"), "tail_end": v("28"), "channel": v("retract"), "span_turns": v("1"), "supersedes_event_id": v("t0"), "supersedes_subj": v("pump"), "supersedes_pred": v("feeds"), "supersedes_obj": v("tank")})];
+        let texts = HashMap::from([("t1".to_string(), "first".to_string())]);
+        let status = Status { computed_through: 1, finder: "pattern".into(), version: "1".into() };
+        let t = from_bindings(&turns, &mentions, &relations, &texts, &status);
+        assert_eq!(t.turns.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["t1", "t2"]);
+        assert_eq!(t.turns[0].measured.as_ref().unwrap().f_open, 1.25);
+        assert!(t.turns[1].measured.is_none());
+        assert_eq!((t.turns[0].text.as_str(), t.turns[0].mentions[0].entity.as_str()), ("first", "pump"));
+        let r = &t.turns[0].relations[0];
+        assert_eq!((r.head, r.tail, r.withdraws.as_ref().unwrap().turn.as_str()), ((8, 12), (22, 28), "t0"));
     }
 }
