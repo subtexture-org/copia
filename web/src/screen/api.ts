@@ -1,7 +1,7 @@
 // The list of panels open on one soul's screen, as this server keeps it.
 // The soul and the person both read and write it.
 
-export type Kind = 'markdown' | 'mermaid' | 'text' | 'image' | 'video' | 'gallery' | 'phantasm' | 'phantasm2' | 'wordmatch' | 'set'
+export type Kind = 'markdown' | 'mermaid' | 'text' | 'image' | 'video' | 'gallery' | 'phantasm' | 'phantasm2' | 'wordmatch' | 'topology' | 'set'
 
 export interface Panel {
   id: string
@@ -131,3 +131,43 @@ export const getWordMatch = (soul: string) => call<Found | null>(`/api/squad/${s
 
 /** The pictures of one picture set, oldest first. */
 export const getSet = (soul: string, set: string) => call<{ set: string; ids: string[] }>(`/api/squad/${soul}/set/${encodeURIComponent(set)}`)
+
+/** One turn's label and numbers from ravel's `spectral-spo` extractor. */
+export interface Measured {
+  label: string
+  delta_s: number
+  f_open: number
+  delta_h: number
+  bridges: number
+  retractions: number
+  max_span: number
+  fiedler: number
+}
+/** A relation between two mentions in one turn. Offsets are code points. */
+export interface Relation {
+  subj: string
+  pred: string
+  obj: string
+  polarity: 'assert' | 'retract' | 'question'
+  channel: 'bridge' | 'open' | 'local' | 'retract'
+  span: number
+  head: [number, number]
+  tail: [number, number]
+  withdraws: { turn: string; subj: string; pred: string; obj: string } | null
+}
+export interface TopologyTurn {
+  id: string
+  role: string
+  author: string
+  text: string
+  /** Null until the extractor has measured the turn. */
+  measured: Measured | null
+  mentions: { start: number; end: number; entity: string; kind: string }[]
+  relations: Relation[]
+}
+export interface Topology {
+  source: string
+  extractor: string
+  turns: TopologyTurn[]
+}
+export const getTopology = (soul: string) => call<Topology>(`/api/squad/${soul}/topology`)
