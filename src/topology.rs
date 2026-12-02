@@ -10,12 +10,17 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Topology {
     /// None when ravel has not measured this conversation.
+    /// The id of the soul's newest conversation, the one asked about.
+    pub conversation: String,
     pub status: Option<Status>,
+    /// False while ravel's relations view is not asked for (see `RELATIONS`).
+    pub relations_read: bool,
     /// Measured turns only, in conversation order. Tool output and harness
     /// notices are never measured, so these are fewer than the transcript's.
     pub turns: Vec<Turn>,
@@ -112,8 +117,21 @@ pub fn status(body: &Value) -> Option<Status> {
     Some(Status { reader: s("reader"), version: s("version"), backend: s("backend"), computed_at: s("computed_at"), through_event_id: s("through_event_id"), turns: s("turns").parse().unwrap_or(0) })
 }
 
+/// Off until ravel's relations view is safe on a large conversation: before
+/// its fix it can take raveld past its memory limit.
+const RELATIONS: bool = false;
+
+/// The named graph of the conversation with the newest turn. raveld's
+/// topology views take a conversation id, which is that graph's last segment.
+const NEWEST: &str = r#"PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+SELECT ?g (MAX(?ts) AS ?last) WHERE { GRAPH ?g { ?t a ravel:Turn ; ravel:timestamp ?ts } } GROUP BY ?g ORDER BY DESC(?last) LIMIT 1"#;
+
+/// How long the newest conversation's id stands before ravel is asked again.
+const SAME_CONVERSATION: Duration = Duration::from_secs(30);
+
 #[derive(Default)]
 pub struct Topologies {
+    newest: Mutex<HashMap<String, (String, Instant)>>,
     last: Mutex<HashMap<String, Arc<Topology>>>,
 }
 
@@ -121,8 +139,10 @@ impl Topologies {
     /// `store` is `{squad}/{username}`. Asks ravel for the status every time,
     /// and for the three large views only when `computed_at` has changed.
     pub async fn now(&self, syrinx: &Syrinx, store: &str, onward: Option<&str>) -> Result<Arc<Topology>, String> {
+        let conversation = self.newest(syrinx, store, onward).await?;
+        let conversation = conversation.as_str();
         let view = |name: &'static str| async move {
-            let (code, body) = syrinx.get_for(&format!("/ravel/{store}/topology/latest/{name}"), onward).await?;
+            let (code, body) = syrinx.get_for(&format!("/ravel/{store}/topology/{conversation}/{name}"), onward).await?;
             if code != StatusCode::OK {
                 let why = body.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| body.to_string());
                 return Err(format!("Syrinx answered {code} when asked for ravel's topology {name} of this soul's newest conversation: {why}"));
@@ -131,24 +151,43 @@ impl Topologies {
         };
         let mut last = self.last.lock().await;
         let Some(status) = status(&view("status").await?) else {
-            return Ok(Arc::new(Topology { status: None, turns: vec![] }));
+            return Ok(Arc::new(Topology { conversation: conversation.to_string(), status: None, relations_read: RELATIONS, turns: vec![] }));
         };
         if let Some(had) = last.get(store) {
-            if had.status.as_ref() == Some(&status) {
+            if had.conversation == conversation && had.status.as_ref() == Some(&status) {
                 return Ok(had.clone());
             }
         }
-        let (turns, mentions, relations) = (view("turns").await?, view("mentions").await?, view("relations").await?);
+        let (turns, mentions) = (view("turns").await?, view("mentions").await?);
+        let relations = if RELATIONS { view("relations").await? } else { Value::Null };
         let none = vec![];
-        let built = Arc::new(from_bindings(rows(&turns).unwrap_or(&none), rows(&mentions).unwrap_or(&none), rows(&relations).unwrap_or(&none), status));
+        let built = Arc::new(from_bindings(rows(&turns).unwrap_or(&none), rows(&mentions).unwrap_or(&none), rows(&relations).unwrap_or(&none), conversation, status));
         last.insert(store.to_string(), built.clone());
         Ok(built)
+    }
+
+    async fn newest(&self, syrinx: &Syrinx, store: &str, onward: Option<&str>) -> Result<String, String> {
+        let mut newest = self.newest.lock().await;
+        if let Some((id, when)) = newest.get(store) {
+            if when.elapsed() < SAME_CONVERSATION {
+                return Ok(id.clone());
+            }
+        }
+        let (code, body) = syrinx.sparql_for(&format!("/ravel/{store}/sparql"), NEWEST, onward).await?;
+        if code != StatusCode::OK {
+            let why = body.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| body.to_string());
+            return Err(format!("Syrinx answered {code} when asked which of this soul's conversations in ravel is newest: {why}"));
+        }
+        let graph = body.pointer("/results/bindings/0/g/value").and_then(Value::as_str).ok_or("ravel holds no conversation for this soul")?;
+        let id = graph.rsplit('/').next().unwrap_or("").to_string();
+        newest.insert(store.to_string(), (id.clone(), Instant::now()));
+        Ok(id)
     }
 }
 
 /// Builds the page's answer from the result rows of ravel's turns, mentions
 /// and relations views (SPARQL JSON bindings).
-pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], status: Status) -> Topology {
+pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], conversation: &str, status: Status) -> Topology {
     let s = |row: &Value, k: &str| row.pointer(&format!("/{k}/value")).and_then(Value::as_str).unwrap_or("").to_string();
     let n = |row: &Value, k: &str| row.pointer(&format!("/{k}/value")).and_then(Value::as_str).and_then(|v| v.parse::<f64>().ok());
     let u = |row: &Value, k: &str| n(row, k).unwrap_or(0.0) as usize;
@@ -200,7 +239,7 @@ pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], s
     for t in &mut out {
         t.mentions.sort_by_key(|m| (m.start, m.end));
     }
-    Topology { status: Some(status), turns: out }
+    Topology { conversation: conversation.to_string(), status: Some(status), relations_read: RELATIONS, turns: out }
 }
 
 #[cfg(test)]
@@ -218,7 +257,7 @@ mod tests {
         let turns = [turn("t2", "7"), turn("t1", "3"), json!({"event_id": v("t3"), "turn_index": v("9")})];
         let mentions = [json!({"event_id": v("t1"), "start": v("8"), "end": v("12"), "event_type": v("entity/concept"), "canonical": v("pump")})];
         let relations = [json!({"event_id": v("t1"), "subj": v("pump"), "pred": v("feeds"), "obj": v("tank"), "polarity": v("retract"), "head_start": v("8"), "head_end": v("12"), "tail_start": v("22"), "tail_end": v("28"), "channel": v("retract"), "span_turns": v("1"), "supersedes_event_id": v("t0"), "supersedes_subj": v("pump"), "supersedes_pred": v("feeds"), "supersedes_obj": v("tank")})];
-        let t = from_bindings(&turns, &mentions, &relations, Status::default());
+        let t = from_bindings(&turns, &mentions, &relations, "c1", Status::default());
         assert_eq!(t.turns.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["t1", "t2", "t3"]);
         let m = t.turns[0].measured.as_ref().unwrap();
         assert_eq!((m.label.as_str(), m.f_open, m.retractions), ("steady", 1.25, 1));

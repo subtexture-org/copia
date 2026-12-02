@@ -61,6 +61,8 @@
   const ago = (ms: number) => `${Math.max(0, Math.round((now - ms) / 1000))} s ago`
   const turns = $derived(found?.turns ?? [])
   const shown = $derived(turns.slice(from, from + SHOWN))
+  /** Dots shrink on a long conversation so they do not hide the traces. */
+  const dot = $derived(turns.length > 400 ? 1.5 : turns.length > 120 ? 2.5 : 4.2)
   /** A turn number shown under the strip every `every` turns. */
   const every = $derived(turns.length <= 40 ? 1 : Math.ceil(turns.length / 200) * 10)
 
@@ -184,12 +186,13 @@
       {#if error}<span class="err">{error}</span>
       {:else if !found}Asking for findings…
       {:else if !found.status}
-        Ravel has not measured {name}'s newest conversation, so there is nothing to draw. Ravel measures only when asked: <code>ravel topology {name} latest</code>.
+        Ravel has not measured {name}'s newest conversation, so there is nothing to draw. Ravel measures only when asked: <code>ravel topology {name} latest</code>. Conversation <code>{found.conversation}</code>.
         Asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
       {:else}
-        <b>{turns.length.toLocaleString()}</b> turns of {name}'s newest conversation, measured by <b>{found.status.reader}</b> version {found.status.version}
+        <b>{turns.length.toLocaleString()}</b> turns of {name}'s newest conversation, <code>{found.conversation}</code>, measured by <b>{found.status.reader}</b> version {found.status.version}
         with the <b>{found.status.backend}</b> mention finder at {new Date(found.status.computed_at).toLocaleString()}.
         Only turns someone wrote are measured; tool output and harness notices are left out. Turns said after that time are not measured until Ravel is asked again.
+        {#if !found.relations_read}<span class="err">Relations are not being read, so no arcs are drawn: Ravel's relations view is waiting on a fix.</span>{/if}
         Read from Ravel through Syrinx; asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
       {/if}
     </p>
@@ -227,8 +230,8 @@
             <g class="at" onclick={() => goTo(t.id)}>
               <title>turn {i + 1}, {t.author}: {t.measured.label}. ΔS {fix(t.measured.delta_s)}, F open {fix(t.measured.f_open)}, ΔH {fix(t.measured.delta_h)}, {t.measured.bridges} bridges, {t.measured.retractions} withdrawn</title>
               <rect x={x(i) - 6} y={TOP} width="12" height={FLOOR - TOP + 14} fill="transparent" />
-              {#if t.measured.bridges > 0}<circle cx={x(i)} cy={y(t.measured.delta_s)} r="4.2" class="dot-s" class:pulse={arrived.has(t.id)} />{/if}
-              {#if t.measured.retractions > 0}<circle cx={x(i)} cy={FLOOR + 9} r="4" class="dot-r" class:pulse={arrived.has(t.id)} />{/if}
+              {#if t.measured.bridges > 0}<circle cx={x(i)} cy={y(t.measured.delta_s)} r={dot} class="dot-s" class:small={dot < 4} class:pulse={arrived.has(t.id)} />{/if}
+              {#if t.measured.retractions > 0}<circle cx={x(i)} cy={FLOOR + 9} r={dot} class="dot-r" class:pulse={arrived.has(t.id)} />{/if}
               <text x={x(i)} y={H - 2} class="tick" text-anchor="middle">{(i + 1) % every === 0 ? i + 1 : ''}</text>
             </g>
           {/if}
@@ -298,6 +301,7 @@
   .at { cursor: pointer; }
   .at:hover rect { fill: rgba(148, 163, 184, 0.12); }
   .dot-s { fill: #34d399; stroke: #0b0f17; stroke-width: 1.2; }
+  .dot-s.small { stroke: none; }
   .dot-r { fill: #fb7185; }
   .exp { color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.45); border-radius: 4px; padding: 0 6px; cursor: help; }
   .pair { fill: rgba(125, 211, 252, 0.22); }
