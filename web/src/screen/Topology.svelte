@@ -23,6 +23,10 @@
   let lit = $state<string | null>(null)
   /** Two turns joined by a relation the person pointed at or clicked. */
   let pair = $state<[string, string] | null>(null)
+  /** Index of the turn under the pointer on the strip. */
+  let aim = $state<number | null>(null)
+  /** The turn last jumped to; marked on the strip and among the cards. */
+  let here = $state<string | null>(null)
 
   async function pull() {
     try {
@@ -91,11 +95,25 @@
   async function goTo(id: string) {
     const i = (number.get(id) ?? 0) - 1
     if (i < 0) return
+    here = id
     if (i < from || i >= from + SHOWN) {
       from = Math.max(0, Math.min(i - 5, turns.length - SHOWN))
       await tick()
     }
-    list?.querySelector(`[data-turn="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    list?.querySelector(`[data-turn="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' })
+  }
+  /** The turn whose place on the strip is nearest the pointer. */
+  function under(e: PointerEvent | MouseEvent) {
+    const svg = e.currentTarget as SVGSVGElement
+    const m = svg.getScreenCTM()
+    if (!m || turns.length === 0) return null
+    const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()).x
+    const i = Math.round(((at - LEFT) / (W - LEFT - RIGHT)) * (turns.length - 1))
+    return Math.max(0, Math.min(turns.length - 1, i))
+  }
+  function pick(e: MouseEvent) {
+    const i = under(e)
+    if (i != null) goTo(turns[i].id)
   }
   function page(by: number) {
     from = Math.max(0, Math.min(from + by, turns.length - SHOWN))
@@ -187,12 +205,12 @@
       {:else if !found}Asking for findings…
       {:else if !found.status}
         Ravel has not measured {name}'s newest conversation, so there is nothing to draw. Ravel measures only when asked: <code>ravel topology {name} latest</code>. Conversation <code>{found.conversation}</code>.
-        Asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
+        Asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.{" "}
       {:else}
         <b>{turns.length.toLocaleString()}</b> turns of {name}'s newest conversation, <code>{found.conversation}</code>, measured by <b>{found.status.reader}</b> version {found.status.version}
         with the <b>{found.status.backend}</b> mention finder at {new Date(found.status.computed_at).toLocaleString()}.
         Only turns someone wrote are measured; tool output and harness notices are left out. Turns said after that time are not measured until Ravel is asked again.
-        Read from Ravel through Syrinx; asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
+        Read from Ravel through Syrinx; asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.{" "}
       {/if}
     </p>
     {#if found?.status}
@@ -204,7 +222,8 @@
         <span><i style="background:#fb7185"></i>an earlier relation withdrawn</span>
         <span><i class="bar"></i>a different author answers from here</span>
       </p>
-      <svg class="strip" viewBox="0 0 {W} {H}" role="img" aria-label="the three numbers for each turn, in turn order">
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <svg class="strip" viewBox="0 0 {W} {H}" role="img" aria-label="the three numbers for each turn, oldest on the left" onpointermove={(e) => (aim = under(e))} onpointerleave={() => (aim = null)} onclick={pick}>
         <line x1={LEFT} y1={FLOOR} x2={W - RIGHT} y2={FLOOR} class="floor" />
         <text x={LEFT - 6} y={TOP + 4} class="axis" text-anchor="end">{fix(peak)}</text>
         <text x={LEFT - 6} y={FLOOR + 3} class="axis" text-anchor="end">0</text>
@@ -225,17 +244,26 @@
         <polyline points={trace('delta_s')} class="s" />
         {#each turns as t, i (t.id)}
           {#if t.measured}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <g class="at" onclick={() => goTo(t.id)}>
-              <title>turn {i + 1}, {t.author}: {t.measured.label}. ΔS {fix(t.measured.delta_s)}, F open {fix(t.measured.f_open)}, ΔH {fix(t.measured.delta_h)}, {t.measured.bridges} bridges, {t.measured.retractions} withdrawn</title>
-              <rect x={x(i) - 6} y={TOP} width="12" height={FLOOR - TOP + 14} fill="transparent" />
+            <g>
               {#if t.measured.bridges > 0}<circle cx={x(i)} cy={y(t.measured.delta_s)} r={dot} class="dot-s" class:small={dot < 4} class:pulse={arrived.has(t.id)} />{/if}
               {#if t.measured.retractions > 0}<circle cx={x(i)} cy={FLOOR + 9} r={dot} class="dot-r" class:pulse={arrived.has(t.id)} />{/if}
               <text x={x(i)} y={H - 2} class="tick" text-anchor="middle">{(i + 1) % every === 0 ? i + 1 : ''}</text>
             </g>
           {/if}
         {/each}
+        {#if here && number.has(here)}<line x1={x(number.get(here)! - 1)} y1={TOP - 8} x2={x(number.get(here)! - 1)} y2={FLOOR + 14} class="here-line" />{/if}
+        {#if aim != null}<line x1={x(aim)} y1={TOP - 8} x2={x(aim)} y2={FLOOR + 14} class="aim-line" />{/if}
       </svg>
+      <p class="aim">
+        {#if aim != null && turns[aim]}
+          {@const t = turns[aim]}
+          <b>turn {aim + 1}</b> of {turns.length.toLocaleString()}, {t.author}{#if t.at}, {new Date(t.at).toLocaleString()}{/if}{#if t.measured}: {t.measured.label}, ΔS {fix(t.measured.delta_s)}, F open {fix(t.measured.f_open)}, ΔH {fix(t.measured.delta_h)}, {t.measured.bridges} bridges, {t.measured.retractions} withdrawn{:else}: not measured{/if}. Click to read it below.
+        {:else}
+          The strip runs in time order: turn 1 on the left{#if turns[0]?.at}{" "}({new Date(turns[0].at).toLocaleString()}){/if}, turn {turns.length.toLocaleString()} on the right{#if turns[turns.length - 1]?.at}{" "}({new Date(turns[turns.length - 1].at).toLocaleString()}){/if}.{" "}
+          {#if turns.length > SHOWN}The grey box marks the {SHOWN} turns listed below (turns {from + 1} to {Math.min(turns.length, from + SHOWN)}).{/if}
+          Click anywhere on the strip to read that turn.
+        {/if}
+      </p>
     {/if}
   </div>
 
@@ -243,7 +271,7 @@
     {#if from > 0}<button class="more" onclick={() => page(-SHOWN)}>show the {Math.min(SHOWN, from)} turns before turn {from + 1}</button>{/if}
     {#each shown as t, k (t.id)}
       {@const i = from + k}
-      <section class="turn {t.speaker}" class:arrived={arrived.has(t.id) && !!t.measured && t.measured.label !== 'steady'} class:paired={pair?.includes(t.id)} data-turn={t.id}>
+      <section class="turn {t.speaker}" class:arrived={arrived.has(t.id) && !!t.measured && t.measured.label !== 'steady'} class:paired={pair?.includes(t.id)} class:here={here === t.id} data-turn={t.id}>
         <header>
           <span class="n">turn {i + 1}</span>
           <span class="who">{t.author}</span>
@@ -297,8 +325,12 @@
   .h { stroke: #64748b; stroke-width: 1.4; stroke-dasharray: 3,3; }
   .f { stroke: #e879f9; stroke-width: 1.8; opacity: 0.85; }
   .s { stroke: #34d399; stroke-width: 2.4; }
-  .at { cursor: pointer; }
-  .at:hover rect { fill: rgba(148, 163, 184, 0.12); }
+  .strip { cursor: pointer; }
+  .aim-line { stroke: #e2e8f0; stroke-width: 0.8; opacity: 0.7; pointer-events: none; }
+  .here-line { stroke: #7dd3fc; stroke-width: 1.4; pointer-events: none; }
+  .aim { margin: 0.1rem 0 0; min-height: 2.2em; font-size: 0.7rem; color: #94a3b8; }
+  .aim b { color: #e2e8f0; font-family: var(--mono); }
+  .turn.here { outline: 1px solid #7dd3fc; box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.15); }
   .dot-s { fill: #34d399; stroke: #0b0f17; stroke-width: 1.2; }
   .dot-s.small { stroke: none; }
   .dot-r { fill: #fb7185; }
