@@ -172,8 +172,6 @@ export interface Topology {
   status: { reader: string; version: string; backend: string; computed_at: string; through_event_id: string; turns: number } | null
   /** The id of the soul's newest conversation. */
   conversation: string
-  /** False while CoPIA is not asking ravel for relations. */
-  relations_read: boolean
   /** Measured turns only: fewer than the transcript's. */
   turns: TopologyTurn[]
 }

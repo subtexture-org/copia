@@ -19,8 +19,6 @@ pub struct Topology {
     /// The id of the soul's newest conversation, the one asked about.
     pub conversation: String,
     pub status: Option<Status>,
-    /// False while ravel's relations view is not asked for (see `RELATIONS`).
-    pub relations_read: bool,
     /// Measured turns only, in conversation order. Tool output and harness
     /// notices are never measured, so these are fewer than the transcript's.
     pub turns: Vec<Turn>,
@@ -117,10 +115,6 @@ pub fn status(body: &Value) -> Option<Status> {
     Some(Status { reader: s("reader"), version: s("version"), backend: s("backend"), computed_at: s("computed_at"), through_event_id: s("through_event_id"), turns: s("turns").parse().unwrap_or(0) })
 }
 
-/// Off until ravel's relations view is safe on a large conversation: before
-/// its fix it can take raveld past its memory limit.
-const RELATIONS: bool = false;
-
 /// The named graph of the conversation with the newest turn. raveld's
 /// topology views take a conversation id, which is that graph's last segment.
 const NEWEST: &str = r#"PREFIX ravel: <https://repolex.ai/ontology/ravel/>
@@ -151,15 +145,14 @@ impl Topologies {
         };
         let mut last = self.last.lock().await;
         let Some(status) = status(&view("status").await?) else {
-            return Ok(Arc::new(Topology { conversation: conversation.to_string(), status: None, relations_read: RELATIONS, turns: vec![] }));
+            return Ok(Arc::new(Topology { conversation: conversation.to_string(), status: None, turns: vec![] }));
         };
         if let Some(had) = last.get(store) {
             if had.conversation == conversation && had.status.as_ref() == Some(&status) {
                 return Ok(had.clone());
             }
         }
-        let (turns, mentions) = (view("turns").await?, view("mentions").await?);
-        let relations = if RELATIONS { view("relations").await? } else { Value::Null };
+        let (turns, mentions, relations) = (view("turns").await?, view("mentions").await?, view("relations").await?);
         let none = vec![];
         let built = Arc::new(from_bindings(rows(&turns).unwrap_or(&none), rows(&mentions).unwrap_or(&none), rows(&relations).unwrap_or(&none), conversation, status));
         last.insert(store.to_string(), built.clone());
@@ -239,7 +232,7 @@ pub fn from_bindings(turns: &[Value], mentions: &[Value], relations: &[Value], c
     for t in &mut out {
         t.mentions.sort_by_key(|m| (m.start, m.end));
     }
-    Topology { conversation: conversation.to_string(), status: Some(status), relations_read: RELATIONS, turns: out }
+    Topology { conversation: conversation.to_string(), status: Some(status), turns: out }
 }
 
 #[cfg(test)]

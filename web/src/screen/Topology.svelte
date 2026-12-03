@@ -192,7 +192,6 @@
         <b>{turns.length.toLocaleString()}</b> turns of {name}'s newest conversation, <code>{found.conversation}</code>, measured by <b>{found.status.reader}</b> version {found.status.version}
         with the <b>{found.status.backend}</b> mention finder at {new Date(found.status.computed_at).toLocaleString()}.
         Only turns someone wrote are measured; tool output and harness notices are left out. Turns said after that time are not measured until Ravel is asked again.
-        {#if !found.relations_read}<span class="err">Relations are not being read, so no arcs are drawn: Ravel's relations view is waiting on a fix.</span>{/if}
         Read from Ravel through Syrinx; asked every 4 seconds{#if checked}, last {ago(checked)}{/if}.
       {/if}
     </p>
