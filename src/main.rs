@@ -5,6 +5,8 @@
 
 mod callers;
 mod phantasm;
+#[allow(dead_code)]
+mod places;
 mod topology;
 mod turns;
 mod wordmatch;
@@ -34,16 +36,18 @@ use std::sync::Arc;
 #[derive(Parser, Debug)]
 #[command(name = "copia-app", about = "CoPIA: one window per squaddie, read through Syrinx", version)]
 struct Args {
-    /// Port for CoPIA itself.
-    #[arg(long, default_value = "8882")]
+    /// Port for CoPIA itself. The default is [ports] copia in the stack's
+    /// shared config.toml, else 8882.
+    #[arg(long, default_value_t = places::port("copia", 8882))]
     port: u16,
 
-    /// Where Syrinx listens.
-    #[arg(long, default_value = syrinx::DEFAULT_URL)]
+    /// Where Syrinx listens. The default port is [ports] syrinx, else 7405.
+    #[arg(long, default_value_t = places::local("syrinx", syrinx::DEFAULT_PORT))]
     syrinx: String,
 
-    /// Where pand listens. Asked for picture files only.
-    #[arg(long, default_value = pand::DEFAULT_URL)]
+    /// Where pand listens. Asked for picture files only. The default port is
+    /// [ports] pan, else 7401.
+    #[arg(long, default_value_t = places::local("pan", pand::DEFAULT_PORT))]
     pand: String,
 
     /// Do not open a browser tab on startup.
@@ -93,7 +97,15 @@ async fn main() {
         std::process::exit(show::run(act, args.port).await);
     }
     let identity = Arc::new(identity::ServiceToken::from_git_lex());
-    let callers = match callers::Callers::open(&callers::secret_file()) {
+    let kept = places::secret_file().and_then(|secret| Ok((secret, places::screens_file()?)));
+    let (secret_file, screens_file) = match kept {
+        Ok(files) => files,
+        Err(e) => {
+            eprintln!("copia-app: {e}");
+            std::process::exit(1);
+        }
+    };
+    let callers = match callers::Callers::open(&secret_file) {
         Ok(c) => c,
         Err(e) => {
             // No secret means no way to tell the person from anyone else.
@@ -116,7 +128,7 @@ async fn main() {
         turns: turns::Turns::default(),
         wordmatch: wordmatch::WordMatch::default(),
         ledger: tee::Ledger::default(),
-        screens: screen::Screens::kept_in(callers::secret_file().with_file_name("screens.json")),
+        screens: screen::Screens::kept_in(screens_file),
         pand: pand::Pand::new(&args.pand),
         topology: topology::Topologies::default(),
         port: args.port,

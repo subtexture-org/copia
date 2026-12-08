@@ -46,14 +46,6 @@ pub struct Callers {
     keys: tessera::HostKeys,
 }
 
-/// `~/.config/copia/app_secret`, beside the machine config.
-pub fn secret_file() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".config"));
-    base.join("copia").join("app_secret")
-}
-
 impl Callers {
     /// Read the secret, or make one. A file readable by others is replaced.
     pub fn open(file: &Path) -> Result<Self, String> {

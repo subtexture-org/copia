@@ -1,10 +1,13 @@
 //! coquette: puts stills, videos and imported pictures on Horae's queue for
 //! the soul whose session runs it, and refuses before sending if Horae does
 //! not serve that soul. Horae's address comes only from `horae_url` in
-//! `~/.config/copia/config.toml`. Deliberately no default command (per goodlux).
+//! `~/.config/subtexture/copia/config.toml`. Deliberately no default command (per goodlux).
 
 // Only the session-identity helpers of show.rs are used here.
 #[allow(dead_code)]
+#[allow(dead_code)]
+#[path = "../places.rs"]
+mod places;
 #[path = "../show.rs"]
 mod show;
 #[path = "../shotlist.rs"]
@@ -20,7 +23,7 @@ use std::time::Duration;
 
 /// What Horae records as where a direct prompt came from.
 const ORIGIN: &str = "direct-prompt";
-const DEFAULT_HORAE: &str = "http://127.0.0.1:1220";
+const DEFAULT_HORAE_PORT: u16 = 1220;
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 const PICTURE_ENDINGS: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"];
 const CANON: [(&str, &str); 5] = [("Being", "&"), ("Outfit", "$"), ("Place", "@"), ("Item", ""), ("Action", "")];
@@ -39,7 +42,7 @@ struct Cli {
     ///
     /// After a send, coquette tells CoPIA on this port what was sent, for the
     /// shared screen. If CoPIA is not running, the send still happens.
-    #[arg(long, global = true, default_value = "8882")]
+    #[arg(long, global = true, default_value_t = places::port("copia", 8882))]
     port: u16,
     #[command(subcommand)]
     cmd: Cmd,
@@ -864,19 +867,20 @@ async fn squad_and_username() -> Result<(String, String), String> {
     Ok((value("squad")?, value("username")?))
 }
 
-/// Horae's address: `horae_url` in `~/.config/copia/config.toml`, else
-/// horaed's default. Deliberately no flag or env var (per goodlux).
+/// Horae's address: `horae_url` in CoPIA's config.toml, else this machine at
+/// `[ports] horae` from the stack's shared config.toml, else at horaed's
+/// default port. Deliberately no flag or env var (per goodlux).
 fn horae_url() -> Result<String, String> {
-    let home = std::env::var("HOME").map_err(|_| "this session has no home folder set".to_string())?;
-    let file = PathBuf::from(home).join(".config/copia/config.toml");
+    let default = || places::local("horae", DEFAULT_HORAE_PORT);
+    let file = places::config_file()?;
     let text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DEFAULT_HORAE.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(default()),
         Err(e) => return Err(format!("could not read {}: {e}", file.display())),
     };
     let config: toml::Table = text.parse().map_err(|e| format!("{} is not valid TOML: {e}", file.display()))?;
     match config.get("horae_url") {
-        None => Ok(DEFAULT_HORAE.to_string()),
+        None => Ok(default()),
         Some(toml::Value::String(u)) if !u.trim().is_empty() => Ok(u.trim().trim_end_matches('/').to_string()),
         Some(other) => Err(format!("horae_url in {} must be an address in quotes, not {other}", file.display())),
     }

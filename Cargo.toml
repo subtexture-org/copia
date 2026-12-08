@@ -29,8 +29,8 @@ toml = "0.8"
 # http-only: every hop this binary makes is to a daemon on this machine.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 open = "5"
-# The squad's shared token check (tr1pl3x). Same pin as syrinx and pan.
-tessera = { git = "https://github.com/repolex-ai/tessera", rev = "1142eb6" }
+# The stack's shared token check and folder layout (tr1pl3x).
+tessera = { git = "https://github.com/repolex-ai/tessera", rev = "c0efb51" }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # The built page, compiled in. debug-embed: a debug build embeds too, so both

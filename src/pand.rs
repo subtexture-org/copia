@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-pub const DEFAULT_URL: &str = "http://127.0.0.1:7401";
+pub const DEFAULT_PORT: u16 = 7401;
 
 pub struct Pand {
     base: String,

@@ -5,6 +5,9 @@
 
 #[path = "../hook.rs"]
 mod hook;
+#[allow(dead_code)]
+#[path = "../places.rs"]
+mod places;
 #[path = "../show.rs"]
 mod show;
 
@@ -13,8 +16,9 @@ use clap::{Parser, Subcommand};
 #[derive(Parser, Debug)]
 #[command(name = "cosee", about = "The soul's eye, and its hand on the screen it shares with the person", version)]
 struct Args {
-    /// The port CoPIA listens on.
-    #[arg(long, default_value = "8882", global = true)]
+    /// The port CoPIA listens on. The default is [ports] copia in the stack's
+    /// shared config.toml, else 8882.
+    #[arg(long, default_value_t = places::port("copia", 8882), global = true)]
     port: u16,
     #[command(subcommand)]
     cmd: Cmd,

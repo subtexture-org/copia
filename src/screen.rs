@@ -1,5 +1,5 @@
 //! The panels open on each soul's CoPIA screen, read and written by both the
-//! soul and the person. Saved after every change to `~/.config/copia/screens.json`
+//! soul and the person. Saved after every change to `screens.json` (see `places`)
 //! (0600) so a restart restores them; delete the file to clear all screens.
 
 use serde::{Deserialize, Serialize};
