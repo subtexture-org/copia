@@ -2,8 +2,9 @@
 //! person's screen changed since this session was told, add what is on it to
 //! the prompt's context. `read-seen`: when the soul reads a Pan picture, show it
 //! on the page. Every failure is silence and exit 0, so the chat is never blocked.
+//! Two harnesses are served: Claude Code, and Antigravity's `.agents` hooks.
 
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::PathBuf;
@@ -17,18 +18,72 @@ pub enum Hook {
     ReadSeen,
 }
 
-pub async fn run(which: &Hook, port: u16) -> i32 {
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq)]
+pub enum Harness {
+    /// Claude Code: `.claude` hooks.
+    Claude,
+    /// Antigravity: `.agents` hooks. It expects a JSON object on every run.
+    Agents,
+}
+
+pub async fn run(which: &Hook, harness: Harness, port: u16) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
     let input: Value = serde_json::from_str(&input).unwrap_or(Value::Null);
-    let out = match which {
-        Hook::Prompt => prompt(&input, port).await,
-        Hook::ReadSeen => read_seen(&input, port).await,
+    // Antigravity names the soul's folder in the input; git-lex is asked there.
+    if let Some(folder) = workspace(&input, harness) {
+        let _ = std::env::set_current_dir(folder);
+    }
+    let words = match which {
+        Hook::Prompt => prompt(&input, harness, port).await,
+        Hook::ReadSeen => {
+            read_seen(&input, harness, port).await;
+            None
+        }
     };
-    if let Some(text) = out {
+    if let Some(text) = printed(words.as_deref(), harness) {
         println!("{text}");
     }
     0
+}
+
+fn workspace(input: &Value, harness: Harness) -> Option<&str> {
+    if harness != Harness::Agents {
+        return None;
+    }
+    input.get("workspacePaths")?.get(0)?.as_str()
+}
+
+/// What the harness reads back: the words to add to the turn, or its "nothing".
+fn printed(words: Option<&str>, harness: Harness) -> Option<String> {
+    match (harness, words) {
+        (Harness::Claude, Some(w)) => Some(json!({ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": w } }).to_string()),
+        (Harness::Claude, None) => None,
+        (Harness::Agents, Some(w)) => Some(json!({ "injectSteps": [{ "ephemeralMessage": w }] }).to_string()),
+        (Harness::Agents, None) => Some("{}".to_string()),
+    }
+}
+
+/// The session the harness names, for remembering what it was last told.
+fn session(input: &Value, harness: Harness) -> &str {
+    let key = match harness {
+        Harness::Claude => "session_id",
+        Harness::Agents => "conversationId",
+    };
+    input.get(key).and_then(|s| s.as_str()).unwrap_or("none")
+}
+
+/// The file a tool call read, where each harness puts it.
+fn file_read(input: &Value, harness: Harness) -> Option<&str> {
+    let (call, keys): (&str, &[&str]) = match harness {
+        Harness::Claude => ("tool_input", &["file_path", "path"]),
+        Harness::Agents => ("toolCall", &["AbsolutePath", "file_path", "path"]),
+    };
+    let mut args = input.get(call)?;
+    if harness == Harness::Agents {
+        args = args.get("args")?;
+    }
+    keys.iter().find_map(|k| args.get(k).and_then(|p| p.as_str()))
 }
 
 /// A message from another soul via herdr: not the person, so no screen report.
@@ -36,11 +91,11 @@ pub fn from_a_peer(prompt: &str) -> bool {
     prompt.trim_start().starts_with("--herdr v=1 ")
 }
 
-async fn prompt(input: &Value, port: u16) -> Option<String> {
+async fn prompt(input: &Value, harness: Harness, port: u16) -> Option<String> {
     if from_a_peer(input.get("prompt").and_then(|p| p.as_str()).unwrap_or("")) {
         return None;
     }
-    let session = input.get("session_id").and_then(|s| s.as_str()).unwrap_or("none");
+    let session = session(input, harness);
     let (soul, token) = crate::show::me().await.ok()?;
     let mark = told_file(&soul, session);
     let last = std::fs::read_to_string(&mark).ok().and_then(|t| t.trim().parse::<u64>().ok());
@@ -58,14 +113,12 @@ async fn prompt(input: &Value, port: u16) -> Option<String> {
         let _ = std::fs::create_dir_all(dir);
         let _ = std::fs::write(&mark, v.to_string());
     }
-    // Claude Code's shape for adding to the prompt's context.
-    Some(json!({ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": words } }).to_string())
+    Some(words)
 }
 
-async fn read_seen(input: &Value, port: u16) -> Option<String> {
-    let path = input.get("tool_input").and_then(|t| t.get("file_path").or_else(|| t.get("path"))).and_then(|p| p.as_str())?;
-    let id = pan_media_id(path)?;
-    let tool = input.get("tool_name").and_then(|t| t.as_str()).unwrap_or("Read");
+async fn read_seen(input: &Value, harness: Harness, port: u16) -> Option<()> {
+    let id = pan_media_id(file_read(input, harness)?)?;
+    let tool = input.get("tool_name").or_else(|| input.get("toolCall").and_then(|c| c.get("name"))).and_then(|t| t.as_str()).unwrap_or("Read");
     let (soul, token) = crate::show::me().await.ok()?;
     let _ = client()?
         .post(format!("http://127.0.0.1:{port}/api/squad/{soul}/tee/event"))
@@ -73,7 +126,7 @@ async fn read_seen(input: &Value, port: u16) -> Option<String> {
         .json(&json!({ "tool": tool, "summary": format!("read the picture <pan/Image/{id}>"), "media": id }))
         .send()
         .await;
-    None
+    Some(())
 }
 
 fn client() -> Option<reqwest::Client> {
@@ -120,6 +173,29 @@ mod tests {
         assert!(from_a_peer("--herdr v=1 from=m4xx pane=w1:p1--\nhello"));
         assert!(!from_a_peer("what is on my screen?"));
         assert!(!from_a_peer("he wrote --herdr v=1 in the middle"));
+    }
+
+    #[test]
+    fn each_harness_is_answered_in_its_own_shape() {
+        let claude: Value = serde_json::from_str(&printed(Some("on screen"), Harness::Claude).unwrap()).unwrap();
+        assert_eq!(claude["hookSpecificOutput"]["additionalContext"], "on screen");
+        assert!(printed(None, Harness::Claude).is_none());
+        let agents: Value = serde_json::from_str(&printed(Some("on screen"), Harness::Agents).unwrap()).unwrap();
+        assert_eq!(agents["injectSteps"][0]["ephemeralMessage"], "on screen");
+        assert_eq!(printed(None, Harness::Agents).as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn each_harness_names_the_session_folder_and_file_in_its_own_place() {
+        let claude = json!({ "session_id": "s1", "tool_input": { "file_path": "/a.png" }, "workspacePaths": ["/not/used"] });
+        assert_eq!(session(&claude, Harness::Claude), "s1");
+        assert_eq!(file_read(&claude, Harness::Claude), Some("/a.png"));
+        assert!(workspace(&claude, Harness::Claude).is_none());
+        let agents = json!({ "conversationId": "c1", "workspacePaths": ["/soul"], "toolCall": { "args": { "AbsolutePath": "/b.png" } } });
+        assert_eq!(session(&agents, Harness::Agents), "c1");
+        assert_eq!(file_read(&agents, Harness::Agents), Some("/b.png"));
+        assert_eq!(workspace(&agents, Harness::Agents), Some("/soul"));
+        assert_eq!(session(&json!({}), Harness::Agents), "none");
     }
 
     #[test]

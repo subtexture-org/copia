@@ -26,6 +26,9 @@ enum Cmd {
     Act(show::Act),
     /// Called by the harness with hook JSON on stdin. Always exits 0.
     Hook {
+        /// The harness calling: it decides the JSON read and the JSON printed.
+        #[arg(long, value_enum, default_value = "claude", global = true)]
+        harness: hook::Harness,
         #[command(subcommand)]
         which: hook::Hook,
     },
@@ -36,7 +39,7 @@ async fn main() {
     let args = Args::parse();
     let code = match &args.cmd {
         Cmd::Act(act) => show::run(act, args.port).await,
-        Cmd::Hook { which } => hook::run(which, args.port).await,
+        Cmd::Hook { harness, which } => hook::run(which, *harness, args.port).await,
     };
     std::process::exit(code);
 }
