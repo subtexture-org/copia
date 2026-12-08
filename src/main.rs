@@ -79,6 +79,7 @@ struct Shell {
     topology: topology::Topologies,
     port: u16,
     web_dir: PathBuf,
+    started: std::time::Instant,
 }
 
 type S = State<Arc<Shell>>;
@@ -119,10 +120,12 @@ async fn main() {
         topology: topology::Topologies::default(),
         port: args.port,
         web_dir: web_dir.clone(),
+        started: std::time::Instant::now(),
     });
 
-    // Everything behind `checked` needs a known caller. `/enter` is the one
-    // route in front of it: it is how the person's browser becomes known.
+    // Everything behind `checked` needs a known caller. Two routes are in
+    // front of it: `/enter`, how the person's browser becomes known, and
+    // `/copia/health`, which says only that this server is up.
     let app = Router::new()
         .route("/", get(index))
         .route("/api/status", get(api_status))
@@ -146,6 +149,7 @@ async fn main() {
         .route("/{*asset}", get(static_asset))
         .layer(middleware::from_fn_with_state(Arc::clone(&shell), checked))
         .route("/enter", get(enter))
+        .route("/copia/health", get(health))
         .layer(middleware::from_fn_with_state(Arc::clone(&shell), own_host))
         .with_state(Arc::clone(&shell));
 
@@ -251,6 +255,19 @@ fn err(code: StatusCode, msg: impl Into<String>) -> Response {
 /// nothing else from the address bar is ever put into a path.
 fn squaddie_id(id: &str) -> bool {
     (6..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// That this server is up. Answered from memory: it asks no other service
+/// and names no squaddie, so it needs no caller.
+async fn health(State(s): S) -> Response {
+    Json(json!({
+        "app": "copia",
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "port": s.port,
+        "uptimeSeconds": s.started.elapsed().as_secs(),
+    }))
+    .into_response()
 }
 
 /// Whether Syrinx answers, and who it believes is calling: shown as Syrinx
