@@ -16,7 +16,7 @@ pub enum Act {
     /// Opens a new panel on the screen you share with the person. It prints
     /// the panel's id, which place, focus and close take.
     Show {
-        /// What kind of panel: markdown, mermaid, text, image, video, gallery, phantasm, phantasm2, wordmatch or set.
+        /// What kind of panel: markdown, mermaid, text, image, video, gallery, phantasm, phantasm2, wordmatch, topology or set.
         ///
         /// markdown, mermaid and text show a document you give. image and
         /// video show one Pan picture or clip. set shows one set of pictures
