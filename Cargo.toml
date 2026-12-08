@@ -33,6 +33,9 @@ open = "5"
 tessera = { git = "https://github.com/repolex-ai/tessera", rev = "1142eb6" }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The built page, compiled in. debug-embed: a debug build embeds too, so both
+# kinds of build serve the page the same way.
+rust-embed = { version = "8", features = ["debug-embed"] }
 
 [profile.release]
 opt-level = 3
