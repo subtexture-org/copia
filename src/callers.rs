@@ -222,10 +222,10 @@ mod tests {
     #[test]
     fn a_service_token_is_refused() {
         let known = tessera::Caller {
-            subject: "https://repolex.ai/7r1pl3f0rc3/goodlux/soul/Soul/goodlux".into(),
+            subject: "https://repolex.ai/squad0n3/goodlux/soul/Soul/goodlux".into(),
             genesis: "4d2437304347fdb68873e076f8909a035e01c4c5".into(),
             username: Some("goodlux".into()),
-            squad: Some("7r1pl3f0rc3".into()),
+            squad: Some("squad0n3".into()),
             actor: Some("subtexture-ui".into()),
             scope: None,
             expires: 0,

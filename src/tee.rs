@@ -186,12 +186,12 @@ mod tests {
     fn the_words_name_the_focus_and_the_panels_front_first() {
         let mut s = Screen::default();
         s.view = 7;
-        s.panels = vec![panel("p1", "markdown", "notes", "# long text that is not repeated"), panel("p2", "image", "the study", "ahttcivf")];
-        s.focus = Some(Focus { media: Some("ahttcivf".into()), panel: Some("p2".into()), seconds: None, by: "person".into(), at: 0 });
-        let w = words(&s, &About { title: Some("The  Vellum\nStudy".into()), caption: Some("a room".into()) });
+        s.panels = vec![panel("p1", "markdown", "notes", "# long text that is not repeated"), panel("p2", "image", "a picture", "abcd2345")];
+        s.focus = Some(Focus { media: Some("abcd2345".into()), panel: Some("p2".into()), seconds: None, by: "person".into(), at: 0 });
+        let w = words(&s, &About { title: Some("A  Made\nUp Title".into()), caption: Some("a room".into()) });
         assert_eq!(
             w,
-            "[copia screen · view 7]\nfocus: <pan/Image/ahttcivf> \"The Vellum Study\" in panel p2 (by person)\ncaption: a room\nopen panels (2), front first: p2 image <pan/Image/ahttcivf> \"the study\" | p1 markdown \"notes\""
+            "[copia screen · view 7]\nfocus: <pan/Image/abcd2345> \"A Made Up Title\" in panel p2 (by person)\ncaption: a room\nopen panels (2), front first: p2 image <pan/Image/abcd2345> \"a picture\" | p1 markdown \"notes\""
         );
         assert!(!w.contains("long text"));
     }

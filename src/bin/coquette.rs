@@ -1017,9 +1017,9 @@ mod tests {
 
     #[test]
     fn frontmatter_values_are_read_with_or_without_quotes() {
-        let t = "---\ncopia.Being.title: \"Amalthea\"  # the name\ncopia.Being.id: <copia/Being/th34>\n---\nbody copia.Being.title: no\n";
-        assert_eq!(front(t, "copia.Being.title").as_deref(), Some("Amalthea"));
-        assert_eq!(front(t, "copia.Being.id").as_deref(), Some("<copia/Being/th34>"));
+        let t = "---\ncopia.Being.title: \"Example\"  # the name\ncopia.Being.id: <copia/Being/example>\n---\nbody copia.Being.title: no\n";
+        assert_eq!(front(t, "copia.Being.title").as_deref(), Some("Example"));
+        assert_eq!(front(t, "copia.Being.id").as_deref(), Some("<copia/Being/example>"));
         assert!(front("no frontmatter", "x").is_none());
     }
 }

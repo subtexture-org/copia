@@ -124,10 +124,10 @@ mod tests {
 
     #[test]
     fn a_pan_file_gives_its_id_and_other_files_give_none() {
-        assert_eq!(pan_media_id("/x/s3lk13/.pan/_ignore/media/image/img/source/2026/11/20261119-101500-ddna5w6i.png").as_deref(), Some("ddna5w6i"));
+        assert_eq!(pan_media_id("/x/s0ultw0/.pan/_ignore/media/image/img/source/2026/11/20261119-101500-abcd2345.png").as_deref(), Some("abcd2345"));
         assert_eq!(pan_media_id("/x/_ignore/media/video/20261119-101500-abc12345.mp4").as_deref(), Some("abc12345"));
         assert!(pan_media_id("/x/Soul/Journal/day-19.md").is_none());
         assert!(pan_media_id("/x/_ignore/media/image/notes.png").is_none());
-        assert!(pan_media_id("/x/_ignore/media/image/20261119-101500-DDNA5W6I.png").is_none());
+        assert!(pan_media_id("/x/_ignore/media/image/20261119-101500-ABCD2345.png").is_none());
     }
 }

@@ -178,7 +178,7 @@ async fn main() {
 
 fn default_web_dir() -> PathBuf {
     let cwd = std::env::current_dir().unwrap_or_default();
-    for c in [cwd.join("web/dist"), cwd.join("app/web/dist"), cwd.join("dist")] {
+    for c in [cwd.join("web/dist"), cwd.join("dist")] {
         if c.is_dir() {
             return c;
         }
@@ -815,7 +815,7 @@ async fn index(State(s): S) -> Response {
             "<pre style=\"font:14px ui-monospace,monospace;padding:2rem\">\
              copia-app is running, but the frontend is not built.\n\n\
              Looked in: {}\n\n\
-             Build it with:  cd app/web &amp;&amp; npm install &amp;&amp; npm run build\n\
+             Build it with:  cd web &amp;&amp; npm install &amp;&amp; npm run build\n\
              Or point elsewhere with:  copia-app --web &lt;dir&gt;\n</pre>",
             s.web_dir.display()
         ))
@@ -855,10 +855,10 @@ mod tests {
 
     #[test]
     fn a_squaddie_id_is_hex_only() {
-        assert!(squaddie_id("78db50"));
-        assert!(squaddie_id("78db506d825442f5777c5939f00c9a7c6365755b"));
+        assert!(squaddie_id("012345"));
+        assert!(squaddie_id("0123456789abcdef0123456789abcdef01234567"));
         assert!(!squaddie_id("78db5"));
-        assert!(!squaddie_id("78db50/../health"));
+        assert!(!squaddie_id("012345/../health"));
         assert!(!squaddie_id("zzzzzz"));
     }
 }

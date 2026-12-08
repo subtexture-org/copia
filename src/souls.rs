@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn a_username_is_letters_digits_and_single_dashes() {
-        assert!(username_shaped("4m41th34"));
+        assert!(username_shaped("s0ul0n3"));
         assert!(username_shaped("w4r3z-lex"));
         assert!(!username_shaped("a--b"));
         assert!(!username_shaped("-a"));
@@ -120,8 +120,8 @@ mod tests {
 
     #[test]
     fn reads_the_list_and_refuses_another_shape() {
-        let m = parse(r#"{"agents":[{"genesis":"78db506d825442f5777c5939f00c9a7c6365755b","name":"4m41th34","public_key":"x"}]}"#).unwrap();
-        assert_eq!(m["78db506d825442f5777c5939f00c9a7c6365755b"], "4m41th34");
+        let m = parse(r#"{"agents":[{"genesis":"0123456789abcdef0123456789abcdef01234567","name":"s0ul0n3","public_key":"x"}]}"#).unwrap();
+        assert_eq!(m["0123456789abcdef0123456789abcdef01234567"], "s0ul0n3");
         assert!(parse(r#"{"keys":[]}"#).is_none());
         assert!(parse("not json").is_none());
     }
@@ -129,11 +129,11 @@ mod tests {
     #[test]
     fn a_soul_is_found_by_first_commit_or_username_and_never_by_display_name() {
         let list = r#"{"agents":[
-            {"genesis":"78db506d825442f5777c5939f00c9a7c6365755b","name":"4m41th34","username":"4m41th34"},
+            {"genesis":"0123456789abcdef0123456789abcdef01234567","name":"s0ul0n3","username":"s0ul0n3"},
             {"genesis":"700c5bd4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"lUX"}]}"#;
-        let me = ("78db506d825442f5777c5939f00c9a7c6365755b".to_string(), "4m41th34".to_string());
-        assert_eq!(find_in(list, "4m41th34"), Some(Some(me.clone())));
-        assert_eq!(find_in(list, "78db506d825442f5777c5939f00c9a7c6365755b"), Some(Some(me)));
+        let me = ("0123456789abcdef0123456789abcdef01234567".to_string(), "s0ul0n3".to_string());
+        assert_eq!(find_in(list, "s0ul0n3"), Some(Some(me.clone())));
+        assert_eq!(find_in(list, "0123456789abcdef0123456789abcdef01234567"), Some(Some(me)));
         // A display name is not an identity: two repos have shared one before.
         assert_eq!(find_in(list, "lUX"), Some(None));
         assert_eq!(find_in(list, ""), Some(None));

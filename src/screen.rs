@@ -388,7 +388,7 @@ mod tests {
         let s = Screens::default();
         assert!(s.open("aa", new("spreadsheet", ""), "soul").await.is_err());
         assert!(s.open("aa", new("image", "../../etc"), "soul").await.is_err());
-        assert!(s.open("aa", new("image", " ieiz35fp\n"), "soul").await.is_ok());
+        assert!(s.open("aa", new("image", " abcd2345\n"), "soul").await.is_ok());
         assert!(s.open("aa", new("video", "abc12345"), "soul").await.is_ok());
         assert!(s.open("aa", new("video", "not an id"), "soul").await.is_err());
     }

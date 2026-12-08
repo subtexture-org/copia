@@ -148,8 +148,8 @@ mod tests {
 
     #[test]
     fn a_hit_id_is_cut_down_to_the_part_the_page_uses() {
-        assert_eq!(bare("<pan/Image/4ahz7y74>"), "4ahz7y74");
-        assert_eq!(bare("4ahz7y74"), "4ahz7y74");
+        assert_eq!(bare("<pan/Image/abcd2345>"), "abcd2345");
+        assert_eq!(bare("abcd2345"), "abcd2345");
     }
 
     #[test]
