@@ -1,6 +1,7 @@
 [package]
 name = "copia-app"
 version = "0.1.0"
+license = "Apache-2.0"
 edition = "2024"
 description = "CoPIA: one window per agent, where a human and a familiar look at the same thing. Reads through Syrinx."
 
@@ -28,10 +29,13 @@ toml = "0.8"
 # http-only: every hop this binary makes is to a daemon on this machine.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 open = "5"
-# The squad's shared token check (tr1pl3x). Same pin as syrinx and pan.
-tessera = { git = "https://github.com/repolex-ai/tessera", rev = "1142eb6" }
+# The stack's shared token check and folder layout (tr1pl3x).
+tessera = { git = "https://github.com/repolex-ai/tessera", rev = "c0efb51" }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The built page, compiled in. debug-embed: a debug build embeds too, so both
+# kinds of build serve the page the same way.
+rust-embed = { version = "8", features = ["debug-embed"] }
 
 [profile.release]
 opt-level = 3

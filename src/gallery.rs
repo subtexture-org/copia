@@ -172,7 +172,7 @@ mod tests {
     fn newest_first_and_the_id_is_the_last_part_of_either_address_shape() {
         let dates = [
             d("https://repolex.ai/pan/Image/aaaa1111", "2026-11-01T10:00:00-08:00"),
-            d("https://repolex.ai/7r1pl3f0rc3/s3lk13/pan/Image/bbbb2222", "2026-11-02T10:00:00-08:00"),
+            d("https://repolex.ai/squad0n3/s0ultw0/pan/Image/bbbb2222", "2026-11-02T10:00:00-08:00"),
             d("https://repolex.ai/pan/Image/cccc3333", "not a date"),
             // Asked for twice: listed once, at the first asking.
             d("https://repolex.ai/pan/Image/aaaa1111", "2026-11-03T10:00:00-08:00"),
@@ -180,7 +180,7 @@ mod tests {
         let marks = [
             json!({"m": {"value": "https://repolex.ai/pan/Image/aaaa1111"}, "r": {"value": "4"}}),
             json!({"m": {"value": "https://repolex.ai/pan/Image/aaaa1111"}, "p": {"value": "true"}}),
-            json!({"m": {"value": "https://repolex.ai/7r1pl3f0rc3/s3lk13/pan/Image/bbbb2222"}, "x": {"value": "true"}}),
+            json!({"m": {"value": "https://repolex.ai/squad0n3/s0ultw0/pan/Image/bbbb2222"}, "x": {"value": "true"}}),
             json!({"m": {"value": "https://repolex.ai/pan/Image/zzzz9999"}, "r": {"value": "5"}}),
         ];
         let l = assemble(7, &dates, &marks);

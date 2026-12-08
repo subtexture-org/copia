@@ -1,5 +1,5 @@
 //! The panels open on each soul's CoPIA screen, read and written by both the
-//! soul and the person. Saved after every change to `~/.config/copia/screens.json`
+//! soul and the person. Saved after every change to `screens.json` (see `places`)
 //! (0600) so a restart restores them; delete the file to clear all screens.
 
 use serde::{Deserialize, Serialize};
@@ -388,7 +388,7 @@ mod tests {
         let s = Screens::default();
         assert!(s.open("aa", new("spreadsheet", ""), "soul").await.is_err());
         assert!(s.open("aa", new("image", "../../etc"), "soul").await.is_err());
-        assert!(s.open("aa", new("image", " ieiz35fp\n"), "soul").await.is_ok());
+        assert!(s.open("aa", new("image", " abcd2345\n"), "soul").await.is_ok());
         assert!(s.open("aa", new("video", "abc12345"), "soul").await.is_ok());
         assert!(s.open("aa", new("video", "not an id"), "soul").await.is_err());
     }

@@ -5,6 +5,8 @@
 
 mod callers;
 mod phantasm;
+#[allow(dead_code)]
+mod places;
 mod topology;
 mod turns;
 mod wordmatch;
@@ -28,22 +30,24 @@ use axum::{
 use callers::Caller;
 use clap::Parser;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser, Debug)]
 #[command(name = "copia-app", about = "CoPIA: one window per squaddie, read through Syrinx", version)]
 struct Args {
-    /// Port for CoPIA itself.
-    #[arg(long, default_value = "8882")]
+    /// Port for CoPIA itself. The default is [ports] copia in the stack's
+    /// shared config.toml, else 8882.
+    #[arg(long, default_value_t = places::port("copia", 8882))]
     port: u16,
 
-    /// Where Syrinx listens.
-    #[arg(long, default_value = syrinx::DEFAULT_URL)]
+    /// Where Syrinx listens. The default port is [ports] syrinx, else 7405.
+    #[arg(long, default_value_t = places::local("syrinx", syrinx::DEFAULT_PORT))]
     syrinx: String,
 
-    /// Where pand listens. Asked for picture files only.
-    #[arg(long, default_value = pand::DEFAULT_URL)]
+    /// Where pand listens. Asked for picture files only. The default port is
+    /// [ports] pan, else 7401.
+    #[arg(long, default_value_t = places::local("pan", pand::DEFAULT_PORT))]
     pand: String,
 
     /// Do not open a browser tab on startup.
@@ -60,7 +64,8 @@ struct Args {
     #[command(subcommand)]
     act: Option<show::Act>,
 
-    /// Frontend build directory, re-read on every request. Defaults to ./web/dist.
+    /// Serve the page from this build directory, re-read on every request,
+    /// in place of the page compiled into this program. For work on the page.
     #[arg(long)]
     web: Option<PathBuf>,
 }
@@ -78,7 +83,9 @@ struct Shell {
     pand: pand::Pand,
     topology: topology::Topologies,
     port: u16,
-    web_dir: PathBuf,
+    /// Set by --web; without it the compiled-in page is served.
+    web_dir: Option<PathBuf>,
+    started: std::time::Instant,
 }
 
 type S = State<Arc<Shell>>;
@@ -89,9 +96,16 @@ async fn main() {
     if let Some(act) = &args.act {
         std::process::exit(show::run(act, args.port).await);
     }
-    let web_dir = args.web.clone().unwrap_or_else(default_web_dir);
     let identity = Arc::new(identity::ServiceToken::from_git_lex());
-    let callers = match callers::Callers::open(&callers::secret_file()) {
+    let kept = places::secret_file().and_then(|secret| Ok((secret, places::screens_file()?)));
+    let (secret_file, screens_file) = match kept {
+        Ok(files) => files,
+        Err(e) => {
+            eprintln!("copia-app: {e}");
+            std::process::exit(1);
+        }
+    };
+    let callers = match callers::Callers::open(&secret_file) {
         Ok(c) => c,
         Err(e) => {
             // No secret means no way to tell the person from anyone else.
@@ -114,15 +128,17 @@ async fn main() {
         turns: turns::Turns::default(),
         wordmatch: wordmatch::WordMatch::default(),
         ledger: tee::Ledger::default(),
-        screens: screen::Screens::kept_in(callers::secret_file().with_file_name("screens.json")),
+        screens: screen::Screens::kept_in(screens_file),
         pand: pand::Pand::new(&args.pand),
         topology: topology::Topologies::default(),
         port: args.port,
-        web_dir: web_dir.clone(),
+        web_dir: args.web.clone(),
+        started: std::time::Instant::now(),
     });
 
-    // Everything behind `checked` needs a known caller. `/enter` is the one
-    // route in front of it: it is how the person's browser becomes known.
+    // Everything behind `checked` needs a known caller. Two routes are in
+    // front of it: `/enter`, how the person's browser becomes known, and
+    // `/copia/health`, which says only that this server is up.
     let app = Router::new()
         .route("/", get(index))
         .route("/api/status", get(api_status))
@@ -146,6 +162,7 @@ async fn main() {
         .route("/{*asset}", get(static_asset))
         .layer(middleware::from_fn_with_state(Arc::clone(&shell), checked))
         .route("/enter", get(enter))
+        .route("/copia/health", get(health))
         .layer(middleware::from_fn_with_state(Arc::clone(&shell), own_host))
         .with_state(Arc::clone(&shell));
 
@@ -160,7 +177,10 @@ async fn main() {
     };
     let url = format!("http://{addr}");
     println!("copia-app listening on {url}");
-    println!("Frontend served from {}", web_dir.display());
+    match &args.web {
+        Some(dir) => println!("Page served from {}, re-read on every request", dir.display()),
+        None => println!("Page served from this program (pass --web <dir> to serve a build directory)"),
+    }
     println!("Syrinx {}", args.syrinx);
     println!("Callers are checked. A person gets in with: copia-app --enter");
     println!("(the secret is in {}, never printed)", shell.callers.secret_file().display());
@@ -174,16 +194,6 @@ async fn main() {
     if let Err(e) = serve.await {
         eprintln!("server error: {e}");
     }
-}
-
-fn default_web_dir() -> PathBuf {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    for c in [cwd.join("web/dist"), cwd.join("app/web/dist"), cwd.join("dist")] {
-        if c.is_dir() {
-            return c;
-        }
-    }
-    cwd.join("web/dist")
 }
 
 /// Refuse a request that names this server by any address but its own.
@@ -251,6 +261,19 @@ fn err(code: StatusCode, msg: impl Into<String>) -> Response {
 /// nothing else from the address bar is ever put into a path.
 fn squaddie_id(id: &str) -> bool {
     (6..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// That this server is up. Answered from memory: it asks no other service
+/// and names no squaddie, so it needs no caller.
+async fn health(State(s): S) -> Response {
+    Json(json!({
+        "app": "copia",
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "port": s.port,
+        "uptimeSeconds": s.started.elapsed().as_secs(),
+    }))
+    .into_response()
 }
 
 /// Whether Syrinx answers, and who it believes is calling: shown as Syrinx
@@ -808,33 +831,42 @@ async fn picture(s: &Shell, caller: &Caller, id: &str, image: &str, part: &str, 
 /// browser must ask each time whether it has the latest.
 const NO_CACHE: &str = "no-cache, must-revalidate";
 
+/// The page as built when this program was compiled.
+#[derive(rust_embed::RustEmbed)]
+#[folder = "web/dist"]
+struct Page;
+
+/// One file of the page: from --web's directory if given, else compiled in.
+fn page_file(s: &Shell, rel: &str) -> Result<Vec<u8>, StatusCode> {
+    let Some(dir) = &s.web_dir else {
+        return Page::get(rel).map(|f| f.data.into_owned()).ok_or(StatusCode::NOT_FOUND);
+    };
+    let root = dir.canonicalize().map_err(|_| StatusCode::NOT_FOUND)?;
+    let canon = dir.join(rel).canonicalize().map_err(|_| StatusCode::NOT_FOUND)?;
+    if !canon.starts_with(&root) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    std::fs::read(&canon).map_err(|_| StatusCode::NOT_FOUND)
+}
+
 async fn index(State(s): S) -> Response {
-    match std::fs::read_to_string(s.web_dir.join("index.html")) {
+    match page_file(&s, "index.html") {
         Ok(html) => ([(header::CACHE_CONTROL, NO_CACHE)], Html(html)).into_response(),
         Err(_) => Html(format!(
             "<pre style=\"font:14px ui-monospace,monospace;padding:2rem\">\
-             copia-app is running, but the frontend is not built.\n\n\
+             copia-app is running, but --web names a directory with no built page.\n\n\
              Looked in: {}\n\n\
-             Build it with:  cd app/web &amp;&amp; npm install &amp;&amp; npm run build\n\
-             Or point elsewhere with:  copia-app --web &lt;dir&gt;\n</pre>",
-            s.web_dir.display()
+             Build it with:  cd web &amp;&amp; npm install &amp;&amp; npm run build\n\
+             Or leave --web off to serve the page compiled into this program.\n</pre>",
+            s.web_dir.as_deref().unwrap_or(Path::new("")).display()
         ))
         .into_response(),
     }
 }
 
 async fn static_asset(State(s): S, AxPath(asset): AxPath<String>) -> Response {
-    let rel = PathBuf::from(asset.trim_start_matches('/'));
-    let full = s.web_dir.join(&rel);
-    let root = s.web_dir.canonicalize().unwrap_or_else(|_| s.web_dir.clone());
-    let canon = match full.canonicalize() {
-        Ok(c) => c,
-        Err(_) => return err(StatusCode::NOT_FOUND, "not found"),
-    };
-    if !canon.starts_with(&root) {
-        return err(StatusCode::FORBIDDEN, "outside the web root");
-    }
-    let ct = match canon.extension().and_then(|e| e.to_str()) {
+    let rel = asset.trim_start_matches('/');
+    let ct = match rel.rsplit_once('.').map(|(_, e)| e) {
         Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("html") => "text/html; charset=utf-8",
@@ -843,8 +875,9 @@ async fn static_asset(State(s): S, AxPath(asset): AxPath<String>) -> Response {
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     };
-    match std::fs::read(&canon) {
+    match page_file(&s, rel) {
         Ok(bytes) => ([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, NO_CACHE)], bytes).into_response(),
+        Err(StatusCode::FORBIDDEN) => err(StatusCode::FORBIDDEN, "outside the web root"),
         Err(_) => err(StatusCode::NOT_FOUND, "not found"),
     }
 }
@@ -855,10 +888,10 @@ mod tests {
 
     #[test]
     fn a_squaddie_id_is_hex_only() {
-        assert!(squaddie_id("78db50"));
-        assert!(squaddie_id("78db506d825442f5777c5939f00c9a7c6365755b"));
+        assert!(squaddie_id("012345"));
+        assert!(squaddie_id("0123456789abcdef0123456789abcdef01234567"));
         assert!(!squaddie_id("78db5"));
-        assert!(!squaddie_id("78db50/../health"));
+        assert!(!squaddie_id("012345/../health"));
         assert!(!squaddie_id("zzzzzz"));
     }
 }
