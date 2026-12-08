@@ -77,7 +77,8 @@ fn session(input: &Value, harness: Harness) -> &str {
 fn file_read(input: &Value, harness: Harness) -> Option<&str> {
     let (call, keys): (&str, &[&str]) = match harness {
         Harness::Claude => ("tool_input", &["file_path", "path"]),
-        Harness::Agents => ("toolCall", &["AbsolutePath", "file_path", "path"]),
+        // `Path` is Antigravity's current name for it, `AbsolutePath` the earlier one.
+        Harness::Agents => ("toolCall", &["Path", "AbsolutePath", "file_path", "path"]),
     };
     let mut args = input.get(call)?;
     if harness == Harness::Agents {
@@ -196,6 +197,7 @@ mod tests {
         assert_eq!(file_read(&agents, Harness::Agents), Some("/b.png"));
         assert_eq!(workspace(&agents, Harness::Agents), Some("/soul"));
         assert_eq!(session(&json!({}), Harness::Agents), "none");
+        assert_eq!(file_read(&json!({ "toolCall": { "name": "read_file", "args": { "Path": "/c.png" } } }), Harness::Agents), Some("/c.png"));
     }
 
     #[test]
