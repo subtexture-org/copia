@@ -11,6 +11,7 @@
   import Phantasm from './Phantasm.svelte'
   import Phantasm2 from './Phantasm2.svelte'
   import WordMatch from './WordMatch.svelte'
+  import Topology from './Topology.svelte'
   import Turns from './Turns.svelte'
   import SetView from './SetView.svelte'
   import Copy from '../shared/Copy.svelte'
@@ -150,6 +151,7 @@
     <button onclick={() => act(openPanel(soul, 'phantasm', 'Phantasm'))} title="pictures this soul has made, chosen by what is being said in its conversation now">Phantasm</button>
     <button onclick={() => act(openPanel(soul, 'phantasm2', 'Phantasm 2'))} title="the same search as Phantasm, laid out plainly: the exact text searched, when, and the nine nearest pictures in order">Phantasm 2</button>
     <button onclick={() => act(openPanel(soul, 'wordmatch', 'word match'))} title="past turns in this soul's Ravel store that contain words from the newest thing you said">word match</button>
+    <button onclick={() => act(openPanel(soul, 'topology', 'topology'))} title="Ravel's spectral-spo findings for a conversation: three numbers per turn, the things each turn mentions and the relations between them">topology</button>
     <button class:on={turnsOpen} onclick={() => (turnsOpen = !turnsOpen)} title="the newest turns in this soul's Ravel graph, added as they arrive">ravel</button>
     <button
       class:on={coview}
@@ -200,7 +202,7 @@
           <span class="by" title={new Date(p.at * 1000).toLocaleString()}>{p.by === 'soul' ? 'from the soul' : 'opened here'}</span>
           <button class="x" onpointerdown={(e) => e.stopPropagation()} onclick={() => act(closePanel(soul, p.id))} aria-label="close">×</button>
         </header>
-        <div class="content" class:fill={p.kind === 'gallery' || p.kind === 'phantasm' || p.kind === 'phantasm2' || p.kind === 'wordmatch' || p.kind === 'set' || p.kind === 'image' || p.kind === 'video'}>
+        <div class="content" class:fill={p.kind === 'gallery' || p.kind === 'phantasm' || p.kind === 'phantasm2' || p.kind === 'wordmatch' || p.kind === 'topology' || p.kind === 'set' || p.kind === 'image' || p.kind === 'video'}>
           {#if p.kind === 'markdown'}
             <Markdown text={p.body} />
           {:else if p.kind === 'mermaid'}
@@ -217,6 +219,8 @@
             <Phantasm2 {soul} {name} onlook={(id) => look(p, id)} />
           {:else if p.kind === 'wordmatch'}
             <WordMatch {soul} {name} />
+          {:else if p.kind === 'topology'}
+            <Topology {soul} {name} />
           {:else if p.kind === 'set'}
             <SetView {soul} set={p.body} info={info[p.id] ?? false} active={p.id === top} onlook={(id) => look(p, id)} />
           {:else}

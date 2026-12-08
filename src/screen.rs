@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
 /// The kinds of panel the page knows how to draw.
-pub const KINDS: [&str; 10] = ["markdown", "mermaid", "text", "image", "video", "gallery", "phantasm", "phantasm2", "wordmatch", "set"];
+pub const KINDS: [&str; 11] = ["markdown", "mermaid", "text", "image", "video", "gallery", "phantasm", "phantasm2", "wordmatch", "topology", "set"];
 
 /// The kinds whose body is one Pan id.
 fn holds_media(kind: &str) -> bool {
@@ -181,6 +181,7 @@ impl Screens {
             "phantasm" => (760.0, 820.0),
             "phantasm2" => (900.0, 860.0),
             "wordmatch" => (760.0, 820.0),
+            "topology" => (980.0, 860.0),
             "set" => (760.0, 640.0),
             "image" | "video" => (560.0, 600.0),
             _ => (640.0, 520.0),

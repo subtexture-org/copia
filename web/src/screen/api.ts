@@ -1,7 +1,7 @@
 // The list of panels open on one soul's screen, as this server keeps it.
 // The soul and the person both read and write it.
 
-export type Kind = 'markdown' | 'mermaid' | 'text' | 'image' | 'video' | 'gallery' | 'phantasm' | 'phantasm2' | 'wordmatch' | 'set'
+export type Kind = 'markdown' | 'mermaid' | 'text' | 'image' | 'video' | 'gallery' | 'phantasm' | 'phantasm2' | 'wordmatch' | 'topology' | 'set'
 
 export interface Panel {
   id: string
@@ -131,3 +131,50 @@ export const getWordMatch = (soul: string) => call<Found | null>(`/api/squad/${s
 
 /** The pictures of one picture set, oldest first. */
 export const getSet = (soul: string, set: string) => call<{ set: string; ids: string[] }>(`/api/squad/${soul}/set/${encodeURIComponent(set)}`)
+
+/** One turn's label and numbers from ravel's `spectral-spo` extractor. */
+export interface Measured {
+  label: string
+  delta_s: number
+  f_open: number
+  delta_h: number
+  bridges: number
+  retractions: number
+  max_span: number
+  fiedler: number
+}
+/** A relation between two mentions in one turn. Offsets are code points. */
+export interface Relation {
+  subj: string
+  pred: string
+  obj: string
+  polarity: 'assert' | 'retract' | 'question'
+  channel: 'bridge' | 'open' | 'local' | 'retract'
+  span: number
+  head: [number, number]
+  tail: [number, number]
+  withdraws: { turn: string; subj: string; pred: string; obj: string } | null
+}
+export interface TopologyTurn {
+  id: string
+  role: string
+  speaker: 'assistant' | 'human' | 'peer'
+  author: string
+  at: string
+  text: string
+  /** Null if ravel sent the turn without numbers. */
+  measured: Measured | null
+  mentions: { start: number; end: number; entity: string; kind: string }[]
+  relations: Relation[]
+}
+export interface Topology {
+  /** Null when ravel has not measured the soul's newest conversation. */
+  status: { reader: string; version: string; backend: string; computed_at: string; through_event_id: string; turns: number } | null
+  /** The id of the soul's newest conversation. */
+  conversation: string
+  /** Measured turns only: fewer than the transcript's. */
+  turns: TopologyTurn[]
+}
+/** Null when ravel has not measured again since `have` (a `computed_at`). */
+export const getTopology = (soul: string, have?: string) =>
+  call<Topology | null>(`/api/squad/${soul}/topology${have ? `?have=${encodeURIComponent(have)}` : ''}`)
