@@ -1,5 +1,6 @@
 //! Which ids are souls with a key on this machine, from git-lex's public
-//! config file `~/.lex/identity/agents.json` (Syrinx's `/squad` also lists
+//! `agents.json` in the identity folder tessera resolves:
+//! `~/.config/subtexture/identity/`, else `~/.lex/identity/` (Syrinx's `/squad` also lists
 //! non-souls). Read on every call so new souls appear without a restart;
 //! an unreadable file is an error, never "nobody is bound".
 
@@ -8,7 +9,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub fn file() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".lex/identity/agents.json")
+    match tessera::SubtexturePaths::from_env() {
+        Ok(p) => p.identity_dir().join("agents.json"),
+        Err(_) => PathBuf::from(".lex/identity/agents.json"),
+    }
 }
 
 /// First commit (40 hex) to the name git-lex lists it under.
