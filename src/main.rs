@@ -86,8 +86,7 @@ struct Shell {
     /// Set by --web; without it the compiled-in page is served.
     web_dir: Option<PathBuf>,
     started: std::time::Instant,
-    /// The stack's auth_mode as read at start, or why it could not be read.
-    auth_mode: Result<tessera::AuthMode, String>,
+    auth_mode: LiveAuthMode,
 }
 
 type S = State<Arc<Shell>>;
@@ -123,7 +122,7 @@ async fn main() {
     }
     let shell = Arc::new(Shell {
         syrinx: syrinx::Syrinx::new(&args.syrinx, Arc::clone(&identity)),
-        identity,
+        identity: Arc::clone(&identity),
         callers,
         gallery: gallery::Gallery::default(),
         phantasm: phantasm::Phantasm::default(),
@@ -131,12 +130,12 @@ async fn main() {
         wordmatch: wordmatch::WordMatch::default(),
         ledger: tee::Ledger::default(),
         screens: screen::Screens::kept_in(screens_file),
-        pand: pand::Pand::new(&args.pand),
+        pand: pand::Pand::new(&args.pand, Arc::clone(&identity)),
         topology: topology::Topologies::default(),
         port: args.port,
         web_dir: args.web.clone(),
         started: std::time::Instant::now(),
-        auth_mode: tessera::SubtexturePaths::from_env().and_then(|p| p.auth_mode()).map_err(|e| e.to_string()),
+        auth_mode: LiveAuthMode::default(),
     });
 
     // Everything behind `checked` needs a known caller. Two routes are in
@@ -266,14 +265,39 @@ fn squaddie_id(id: &str) -> bool {
     (6..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The stack's auth_mode, re-read at most every 2 seconds so a change takes
+/// effect without a restart, as across the stack. A setting that cannot be
+/// read counts as enforced, with the reason.
+#[derive(Default)]
+struct LiveAuthMode {
+    last: std::sync::Mutex<Option<(std::time::Instant, tessera::AuthMode, Option<String>)>>,
+}
+
+impl LiveAuthMode {
+    const KEPT: std::time::Duration = std::time::Duration::from_secs(2);
+
+    fn now(&self) -> (tessera::AuthMode, Option<String>) {
+        let mut last = self.last.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((at, mode, why)) = last.as_ref() {
+            if at.elapsed() < Self::KEPT {
+                return (*mode, why.clone());
+            }
+        }
+        let (mode, why) = match tessera::SubtexturePaths::from_env().and_then(|p| p.auth_mode()) {
+            Ok(m) => (m, None),
+            Err(e) => (tessera::AuthMode::Enforced, Some(e.to_string())),
+        };
+        *last = Some((std::time::Instant::now(), mode, why.clone()));
+        (mode, why)
+    }
+}
+
 /// That this server is up. Answered from memory: it asks no other service
 /// and names no squaddie, so it needs no caller. `authMode` is the stack's
-/// setting as read at start; null with `authModeError` when it was invalid.
+/// setting (see `LiveAuthMode`), with `authModeError` when it could not be read.
 async fn health(State(s): S) -> Response {
-    let (mode, why) = match &s.auth_mode {
-        Ok(m) => (Some(m.as_str()), None),
-        Err(e) => (None, Some(e.as_str())),
-    };
+    let (mode, why) = s.auth_mode.now();
+    let mode = Some(mode.as_str());
     let mut body = json!({
         "app": "copia",
         "status": "ok",
@@ -282,7 +306,7 @@ async fn health(State(s): S) -> Response {
         "uptimeSeconds": s.started.elapsed().as_secs(),
         "authMode": mode,
     });
-    if let Some(why) = why {
+    if let Some(why) = &why {
         body["authModeError"] = json!(why);
     }
     Json(body).into_response()
@@ -597,12 +621,8 @@ async fn api_tee_context(State(s): S, Extension(caller): Extension<Caller>, AxPa
     }
     let about = match screen.focus.as_ref().and_then(|f| f.media.as_deref()) {
         Some(m) => {
-            let token = match caller.onward() {
-                Some(t) => Some(t.to_string()),
-                None => s.identity.get().await,
-            };
-            // No caption is not a reason to tell the soul nothing.
-            s.pand.json(&format!("/media/{m}/facts"), token.as_deref()).await.map(|f| tee::about(&f)).unwrap_or_default()
+                        // No caption is not a reason to tell the soul nothing.
+            s.pand.json(&format!("/media/{m}/facts"), caller.onward()).await.map(|f| tee::about(&f)).unwrap_or_default()
         }
         None => tee::About::default(),
     };
@@ -687,13 +707,8 @@ async fn api_phantasm(State(s): S, Extension(caller): Extension<Caller>, AxPath(
     let Some(squad) = squad else {
         return err(StatusCode::NOT_FOUND, "that soul has no squad on this machine, and a store is named by squad and user name");
     };
-    // The soul's own token, or copia's for the person. Never copia's in a
-    // soul's place.
-    let token = match caller.onward() {
-        Some(t) => Some(t.to_string()),
-        None => s.identity.get().await,
-    };
-    match s.phantasm.now(&s.syrinx, &s.pand, &format!("{squad}/{name}"), caller.onward(), token.as_deref()).await {
+    // The soul's own token, or copia's for the person (chosen in `pand`).
+    match s.phantasm.now(&s.syrinx, &s.pand, &format!("{squad}/{name}"), caller.onward()).await {
         Ok(d) => Json(&*d).into_response(),
         Err(e) => err(StatusCode::BAD_GATEWAY, e),
     }
@@ -814,13 +829,8 @@ async fn picture(s: &Shell, caller: &Caller, id: &str, image: &str, part: &str, 
     if !gallery::image_id(image) {
         return err(StatusCode::BAD_REQUEST, "a picture id is lowercase letters and digits");
     }
-    // The soul's own token, or copia's for the person. Never copia's in a
-    // soul's place.
-    let token = match caller.onward() {
-        Some(t) => Some(t.to_string()),
-        None => s.identity.get().await,
-    };
-    let resp = match s.pand.fetch(&format!("/media/{image}{part}"), range, token.as_deref()).await {
+    // The soul's own token, or copia's for the person (chosen in `pand`).
+    let resp = match s.pand.fetch(&format!("/media/{image}{part}"), range, caller.onward()).await {
         Ok(r) => r,
         Err(e) => return err(StatusCode::BAD_GATEWAY, e),
     };

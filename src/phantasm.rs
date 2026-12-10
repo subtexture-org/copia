@@ -89,9 +89,9 @@ pub struct Phantasm {
 }
 
 impl Phantasm {
-    /// `store` is `{squad}/{username}`. `token` is the caller's own, or
-    /// copia's for the person.
-    pub async fn now(&self, syrinx: &Syrinx, pand: &Pand, store: &str, onward: Option<&str>, token: Option<&str>) -> Result<Arc<Recall>, String> {
+    /// `store` is `{squad}/{username}`. `onward` is the caller's own token;
+    /// with none, pand is sent copia's, for the person.
+    pub async fn now(&self, syrinx: &Syrinx, pand: &Pand, store: &str, onward: Option<&str>) -> Result<Arc<Recall>, String> {
         let mut last = self.last.lock().await;
         if let Some((_, recall, Some(when))) = last.get(store) {
             if when.elapsed() < REST {
@@ -107,10 +107,10 @@ impl Phantasm {
             }
         }
         let began = std::time::Instant::now();
-        let hits = if words.trim().is_empty() { Vec::new() } else { pand.search(store, INDEX, GATE, &words, PICTURES, token).await? };
+        let hits = if words.trim().is_empty() { Vec::new() } else { pand.search(store, INDEX, GATE, &words, PICTURES, onward).await? };
         let took_ms = began.elapsed().as_millis() as u64;
         let asked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let among = pand.index_count(store, INDEX, token).await;
+        let among = pand.index_count(store, INDEX, onward).await;
         let recall = Arc::new(Recall { said, hits, asked, index: INDEX, among, turns: TURNS, per_turn: PER_TURN, words: words.clone(), took_ms, asked_for: PICTURES, gate: GATE });
         last.insert(store.to_string(), (words, recall.clone(), Some(std::time::Instant::now())));
         Ok(recall)
