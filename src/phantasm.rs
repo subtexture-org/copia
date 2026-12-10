@@ -110,7 +110,7 @@ impl Phantasm {
         let hits = if words.trim().is_empty() { Vec::new() } else { pand.search(store, INDEX, GATE, &words, PICTURES, token).await? };
         let took_ms = began.elapsed().as_millis() as u64;
         let asked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let among = pand.index_count(store, INDEX).await;
+        let among = pand.index_count(store, INDEX, token).await;
         let recall = Arc::new(Recall { said, hits, asked, index: INDEX, among, turns: TURNS, per_turn: PER_TURN, words: words.clone(), took_ms, asked_for: PICTURES, gate: GATE });
         last.insert(store.to_string(), (words, recall.clone(), Some(std::time::Instant::now())));
         Ok(recall)

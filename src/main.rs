@@ -86,6 +86,8 @@ struct Shell {
     /// Set by --web; without it the compiled-in page is served.
     web_dir: Option<PathBuf>,
     started: std::time::Instant,
+    /// The stack's auth_mode as read at start, or why it could not be read.
+    auth_mode: Result<tessera::AuthMode, String>,
 }
 
 type S = State<Arc<Shell>>;
@@ -134,6 +136,7 @@ async fn main() {
         port: args.port,
         web_dir: args.web.clone(),
         started: std::time::Instant::now(),
+        auth_mode: tessera::SubtexturePaths::from_env().and_then(|p| p.auth_mode()).map_err(|e| e.to_string()),
     });
 
     // Everything behind `checked` needs a known caller. Two routes are in
@@ -264,16 +267,25 @@ fn squaddie_id(id: &str) -> bool {
 }
 
 /// That this server is up. Answered from memory: it asks no other service
-/// and names no squaddie, so it needs no caller.
+/// and names no squaddie, so it needs no caller. `authMode` is the stack's
+/// setting as read at start; null with `authModeError` when it was invalid.
 async fn health(State(s): S) -> Response {
-    Json(json!({
+    let (mode, why) = match &s.auth_mode {
+        Ok(m) => (Some(m.as_str()), None),
+        Err(e) => (None, Some(e.as_str())),
+    };
+    let mut body = json!({
         "app": "copia",
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "port": s.port,
         "uptimeSeconds": s.started.elapsed().as_secs(),
-    }))
-    .into_response()
+        "authMode": mode,
+    });
+    if let Some(why) = why {
+        body["authModeError"] = json!(why);
+    }
+    Json(body).into_response()
 }
 
 /// Whether Syrinx answers, and who it believes is calling: shown as Syrinx

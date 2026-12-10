@@ -75,8 +75,12 @@ impl Pand {
 
     /// How many pictures a store's search index holds, from pand's store
     /// list. `None` when pand does not list it.
-    pub async fn index_count(&self, store: &str, index: &str) -> Option<u64> {
-        let r = self.http.get(format!("{}/pan/stores", self.base)).timeout(Duration::from_millis(1500)).send().await.ok()?;
+    pub async fn index_count(&self, store: &str, index: &str, token: Option<&str>) -> Option<u64> {
+        let mut req = self.http.get(format!("{}/pan/stores", self.base)).timeout(Duration::from_millis(1500));
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        let r = req.send().await.ok()?;
         let all: serde_json::Value = r.json().await.ok()?;
         all.as_array()?
             .iter()
