@@ -4,6 +4,7 @@ version = "0.1.0"
 license = "Apache-2.0"
 edition = "2024"
 description = "CoPIA: one window per agent, where a human and a familiar look at the same thing. Reads through Syrinx."
+repository = "https://github.com/subtexture-org/copia"
 
 [[bin]]
 name = "copia-app"
@@ -30,7 +31,7 @@ toml = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 open = "5"
 # The stack's shared token check and folder layout (tr1pl3x).
-tessera = { git = "https://github.com/repolex-ai/tessera", rev = "b3d8391" }
+tessera = { git = "https://github.com/subtexture-org/tessera", rev = "b3d8391" }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # The built page, compiled in. debug-embed: a debug build embeds too, so both
