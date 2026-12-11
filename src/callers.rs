@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn a_service_token_is_refused() {
         let known = tessera::Caller {
-            subject: "https://repolex.ai/squad0n3/goodlux/soul/Soul/goodlux".into(),
+            subject: "https://subtexture.org/squad0n3/goodlux/soul/Soul/goodlux".into(),
             genesis: "4d2437304347fdb68873e076f8909a035e01c4c5".into(),
             username: Some("goodlux".into()),
             squad: Some("squad0n3".into()),

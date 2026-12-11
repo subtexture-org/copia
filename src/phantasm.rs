@@ -29,7 +29,7 @@ pub const GATE: &str = "FILTER NOT EXISTS { ?s pan:isRejected true }";
 // turn before it is not stored; peer messages and harness notes are dropped.
 // Reads the `recent` graph with no subselect, and tests the parent turn with
 // OPTIONAL/!BOUND, not FILTER NOT EXISTS: the other forms are ~100x slower on large stores.
-const HEARD: &str = "PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+const HEARD: &str = "PREFIX ravel: <https://subtexture.org/ontology/ravel/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?role ?ts ?text WHERE {
   GRAPH <ravel/NamedGraph/recent> { ?l rdfs:member ?t }

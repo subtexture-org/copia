@@ -25,7 +25,7 @@ const REST: Duration = Duration::from_secs(4);
 
 /// The newest thing the person said: a "user" turn with no stored turn before it
 /// (a tool's output has one), not from another soul, not a harness note.
-const NEWEST_MESSAGE: &str = "PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+const NEWEST_MESSAGE: &str = "PREFIX ravel: <https://subtexture.org/ontology/ravel/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?ts ?text WHERE {
   GRAPH <ravel/NamedGraph/recent> { ?l rdfs:member ?t }
@@ -170,7 +170,7 @@ fn question(words: &[String], before: &str) -> String {
     let either = words.join("|");
     let vars = (0..n).map(|i| format!("?m{i}")).collect::<Vec<_>>().join(" ");
     format!(
-        "PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+        "PREFIX ravel: <https://subtexture.org/ontology/ravel/>
 SELECT ?t ?ts ?role ?n {vars} (STRLEN(?text) AS ?len)
        (SUBSTR(?text, IF(STRLEN(STRBEFORE(?l, ?w)) > 160, STRLEN(STRBEFORE(?l, ?w)) - 160, 1), 520) AS ?near) WHERE {{
   ?t ravel:text ?text ; ravel:timestamp ?ts ; ravel:role ?role .

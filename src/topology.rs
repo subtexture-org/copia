@@ -117,7 +117,7 @@ pub fn status(body: &Value) -> Option<Status> {
 
 /// The named graph of the conversation with the newest turn. raveld's
 /// topology views take a conversation id, which is that graph's last segment.
-const NEWEST: &str = r#"PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+const NEWEST: &str = r#"PREFIX ravel: <https://subtexture.org/ontology/ravel/>
 SELECT ?g (MAX(?ts) AS ?last) WHERE { GRAPH ?g { ?t a ravel:Turn ; ravel:timestamp ?ts } } GROUP BY ?g ORDER BY DESC(?last) LIMIT 1"#;
 
 /// How long the newest conversation's id stands before ravel is asked again.

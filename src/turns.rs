@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 
 // Reads raveld's `recent` graph (its newest 500 turns). No subselect: it
 // makes the store read every timestamp, ~10x slower on large stores.
-const NEWEST: &str = r#"PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+const NEWEST: &str = r#"PREFIX ravel: <https://subtexture.org/ontology/ravel/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?t ?ts ?role ?peer ?sender ?before (SUBSTR(?text, 1, 700) AS ?start) (STRLEN(?text) AS ?len) WHERE {
   GRAPH <ravel/NamedGraph/recent> { ?l rdfs:member ?t }
@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn a_row_becomes_a_turn_with_its_true_length() {
-        let row = json!({"t": {"value": "https://repolex.ai/x/y/ravel/Turn/abc123"}, "ts": {"value": "2026-11-21T20:00:00Z"}, "role": {"value": "user"}, "start": {"value": "hi"}, "len": {"value": "9000"}});
+        let row = json!({"t": {"value": "https://subtexture.org/x/y/ravel/Turn/abc123"}, "ts": {"value": "2026-11-21T20:00:00Z"}, "role": {"value": "user"}, "start": {"value": "hi"}, "len": {"value": "9000"}});
         let t = turn(&row).unwrap();
         assert_eq!((t.id.as_str(), t.kind, t.length), ("abc123", "person", 9000));
     }

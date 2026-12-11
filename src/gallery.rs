@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
-const PAN: &str = "https://repolex.ai/ontology/pan/";
+const PAN: &str = "https://subtexture.org/ontology/pan/";
 const KEEP: Duration = Duration::from_secs(60);
 
 /// Columns, newest first. Index i is one picture across all four.
@@ -138,7 +138,7 @@ pub fn set_id(id: &str) -> bool {
 /// being made). Rejected pictures are left out, per goodlux.
 pub async fn set_members(syrinx: &Syrinx, store: &str, set: &str, onward: Option<&str>) -> Result<Vec<String>, String> {
     let q = format!(
-        "PREFIX pan: <{PAN}> SELECT ?m ?d WHERE {{ ?m pan:relatedToId <https://repolex.ai/{store}/pan/ImageSet/{set}> ; a pan:Image . \
+        "PREFIX pan: <{PAN}> SELECT ?m ?d WHERE {{ ?m pan:relatedToId <https://subtexture.org/{store}/pan/ImageSet/{set}> ; a pan:Image . \
          OPTIONAL {{ ?m pan:renderRequestDate ?d }} FILTER NOT EXISTS {{ ?m pan:isRejected true }} }} ORDER BY ?d ?m"
     );
     let got = rows(syrinx.sparql_for(&format!("/pan/{store}/sparql"), &q, onward).await)?;
@@ -171,17 +171,17 @@ mod tests {
     #[test]
     fn newest_first_and_the_id_is_the_last_part_of_either_address_shape() {
         let dates = [
-            d("https://repolex.ai/pan/Image/aaaa1111", "2026-11-01T10:00:00-08:00"),
-            d("https://repolex.ai/squad0n3/s0ultw0/pan/Image/bbbb2222", "2026-11-02T10:00:00-08:00"),
-            d("https://repolex.ai/pan/Image/cccc3333", "not a date"),
+            d("https://subtexture.org/pan/Image/aaaa1111", "2026-11-01T10:00:00-08:00"),
+            d("https://subtexture.org/squad0n3/s0ultw0/pan/Image/bbbb2222", "2026-11-02T10:00:00-08:00"),
+            d("https://subtexture.org/pan/Image/cccc3333", "not a date"),
             // Asked for twice: listed once, at the first asking.
-            d("https://repolex.ai/pan/Image/aaaa1111", "2026-11-03T10:00:00-08:00"),
+            d("https://subtexture.org/pan/Image/aaaa1111", "2026-11-03T10:00:00-08:00"),
         ];
         let marks = [
-            json!({"m": {"value": "https://repolex.ai/pan/Image/aaaa1111"}, "r": {"value": "4"}}),
-            json!({"m": {"value": "https://repolex.ai/pan/Image/aaaa1111"}, "p": {"value": "true"}}),
-            json!({"m": {"value": "https://repolex.ai/squad0n3/s0ultw0/pan/Image/bbbb2222"}, "x": {"value": "true"}}),
-            json!({"m": {"value": "https://repolex.ai/pan/Image/zzzz9999"}, "r": {"value": "5"}}),
+            json!({"m": {"value": "https://subtexture.org/pan/Image/aaaa1111"}, "r": {"value": "4"}}),
+            json!({"m": {"value": "https://subtexture.org/pan/Image/aaaa1111"}, "p": {"value": "true"}}),
+            json!({"m": {"value": "https://subtexture.org/squad0n3/s0ultw0/pan/Image/bbbb2222"}, "x": {"value": "true"}}),
+            json!({"m": {"value": "https://subtexture.org/pan/Image/zzzz9999"}, "r": {"value": "5"}}),
         ];
         let l = assemble(7, &dates, &marks);
         assert_eq!(l.ids, ["bbbb2222", "aaaa1111"]);

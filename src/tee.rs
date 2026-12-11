@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn title_and_caption_are_read_from_pairs_in_either_shape() {
-        let a = about(&json!({"facts":[["https://repolex.ai/ontology/pan/shortCaption","\"a goat\""],["pan:title","Up the rock"],["pan:rating","4"]]}));
+        let a = about(&json!({"facts":[["https://subtexture.org/ontology/pan/shortCaption","\"a goat\""],["pan:title","Up the rock"],["pan:rating","4"]]}));
         assert_eq!(a.caption.as_deref(), Some("a goat"));
         assert_eq!(a.title.as_deref(), Some("Up the rock"));
         assert!(about(&json!({"nothing":1})).title.is_none());
