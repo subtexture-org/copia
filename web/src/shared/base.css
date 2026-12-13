@@ -1,0 +1,92 @@
+/* Warm off-white on near-black: a dark theme for viewing images and video.
+   Nothing decorative that isn't carrying data. American Typewriter for
+   display; monospace wherever a value lives, so numbers and hashes line up. */
+
+:root {
+  --ink: #e4dfd3;
+  --ink-soft: #aaa499;
+  --ink-faint: #757169;
+  --rule: #2a2927;
+  --rule-strong: #4a4844;
+  /* A selected row: a step lighter than the page, not a light bar. */
+  --sel: #34312b;
+  --sel-ink: #f3efe4;
+  --paper: #131312;
+  --paper-tint: #1e1d1b;
+  --live: #4fbf86;
+  --warn: #e0a24a;
+  --dead: #e06a6a;
+  --hit: #7aa2f0;
+
+  /* The stage, where images sit: plain black. */
+  --stage: #000;
+  --stage-cell: #121212;
+  --stage-ink: #e4dfd3;
+  --stage-soft: #8a867e;
+
+  --display: 'American Typewriter', 'Courier New', Courier, serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+  color-scheme: dark;
+}
+
+/* A faint text tint codes what kind of thing is being read: photos gold,
+   videos blue, dates violet, captions green, render requests orange.
+   --tint-amount sets the strength for all of them. */
+:root {
+  --tint-amount: 26%;
+  --tint-photo: #ffc400;
+  --tint-video: #2f6bff;
+  --tint-date: #b44dff;
+  --tint-caption: #19e06a;
+  --tint-request: #ff6a1a;
+}
+.tint {
+  --ink: color-mix(in oklab, #e4dfd3, var(--t) var(--tint-amount));
+  --ink-soft: color-mix(in oklab, #aaa499, var(--t) var(--tint-amount));
+  --ink-faint: color-mix(in oklab, #757169, var(--t) var(--tint-amount));
+  --sel-ink: color-mix(in oklab, #f3efe4, var(--t) var(--tint-amount));
+  color: var(--ink);
+}
+/* Around parts whose layout must not notice the wrapper. */
+.tint-wrap { display: contents; }
+.tint-photo { --t: var(--tint-photo); }
+.tint-video { --t: var(--tint-video); }
+.tint-date { --t: var(--tint-date); }
+.tint-caption { --t: var(--tint-caption); }
+.tint-request { --t: var(--tint-request); }
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app { min-height: 100%; }
+
+h1, h2, h3 { font-family: var(--display); font-weight: 400; margin: 0; }
+
+a { color: inherit; }
+
+button {
+  font: inherit;
+  font-family: var(--mono);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  padding: 0.25rem 0.7rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--paper-tint); color: var(--ink); border-color: var(--ink-soft); }
+button:disabled { opacity: 0.35; cursor: default; }
+
+/* Wide content scrolls inside its own box; the page itself never does. */
+.scroll-x { overflow-x: auto; }
