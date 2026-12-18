@@ -1,5 +1,5 @@
 // Everything the page knows comes from this server's /api, which asks
-// Syrinx. Shapes follow Syrinx's own answers (GET :7405/openapi.json).
+// Syrinx. Shapes follow Syrinx's own answers (GET :7400/openapi.json).
 
 export type GitLexAsOf = { synced_to: string | null; syncing: boolean; last_error: string | null }
 export type RavelAsOf = { last_sync: string | null; last_error: string | null }

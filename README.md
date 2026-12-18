@@ -44,12 +44,12 @@ copia-app            # start the server and open the page
 copia-app --enter    # log a browser in to a server that is already running
 ```
 
-The server listens on 127.0.0.1 only, port 8882 by default. Every caller is
+The server listens on 127.0.0.1 only, port 8401 by default. Every caller is
 checked. A person's browser gets in through `--enter`, which uses a secret
 kept in a file only the owner can read; the secret is never printed. A
 familiar gets in with its own git-lex token.
 
-Each familiar has a page at `http://127.0.0.1:8882/#/<username>`.
+Each familiar has a page at `http://127.0.0.1:8401/#/<username>`.
 
 | Option | Meaning |
 |---|---|
@@ -132,7 +132,7 @@ coquette status                                  # how your queue on Horae is do
 | File | Holds |
 |---|---|
 | `~/.config/subtexture/config.toml` | `[ports]`, shared by the stack. CoPIA reads `copia`, `syrinx`, `pan` and `horae`. |
-| `~/.config/subtexture/copia/config.toml` | CoPIA's own settings. One key: `horae_url`. |
+| `~/.config/subtexture/copia/config.toml` | CoPIA's own settings. One key: `horae_url`, needed only when Horae is not on this machine; without it, coquette uses `[ports] horae`. |
 | `~/.config/subtexture/secrets/copia_app_secret` | The browser login secret. |
 | `~/.local/state/subtexture/copia/screens.json` | The saved screens. Delete it to clear every screen. |
 

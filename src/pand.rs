@@ -10,7 +10,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const DEFAULT_PORT: u16 = 7401;
+pub const DEFAULT_PORT: u16 = 7403;
 
 pub struct Pand {
     base: String,

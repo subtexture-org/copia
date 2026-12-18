@@ -20,6 +20,6 @@ export default defineConfig({
     port: 5182,
     // In dev, Vite serves the frontend and forwards everything the Rust
     // server owns. Same URLs in dev and in a build.
-    proxy: { '/api': 'http://127.0.0.1:8882' },
+    proxy: { '/api': 'http://127.0.0.1:8401' },
   },
 })

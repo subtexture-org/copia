@@ -37,16 +37,16 @@ use std::sync::Arc;
 #[command(name = "copia-app", about = "CoPIA: one window per squaddie, read through Syrinx", version)]
 struct Args {
     /// Port for CoPIA itself. The default is [ports] copia in the stack's
-    /// shared config.toml, else 8882.
-    #[arg(long, default_value_t = places::port("copia", 8882))]
+    /// shared config.toml, else 8401.
+    #[arg(long, default_value_t = places::port("copia", 8401))]
     port: u16,
 
-    /// Where Syrinx listens. The default port is [ports] syrinx, else 7405.
+    /// Where Syrinx listens. The default port is [ports] syrinx, else 7400.
     #[arg(long, default_value_t = places::local("syrinx", syrinx::DEFAULT_PORT))]
     syrinx: String,
 
     /// Where pand listens. Asked for picture files only. The default port is
-    /// [ports] pan, else 7401.
+    /// [ports] pan, else 7403.
     #[arg(long, default_value_t = places::local("pan", pand::DEFAULT_PORT))]
     pand: String,
 

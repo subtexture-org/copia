@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const DEFAULT_PORT: u16 = 7405;
+pub const DEFAULT_PORT: u16 = 7400;
 
 pub struct Syrinx {
     base: String,

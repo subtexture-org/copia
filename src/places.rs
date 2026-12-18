@@ -97,8 +97,8 @@ mod tests {
 
     #[test]
     fn a_port_is_read_from_the_ports_table_and_nothing_else() {
-        let config = "syrinx = 1\n[ports]\nsyrinx = 7405\nhorae = \"1220\"\nbig = 70000\n";
-        assert_eq!(port_in(config, "syrinx"), Some(7405));
+        let config = "syrinx = 1\n[ports]\nsyrinx = 7400\nhorae = \"7405\"\nbig = 70000\n";
+        assert_eq!(port_in(config, "syrinx"), Some(7400));
         assert_eq!(port_in(config, "horae"), None);
         assert_eq!(port_in(config, "big"), None);
         assert_eq!(port_in(config, "pan"), None);
