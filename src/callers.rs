@@ -237,10 +237,10 @@ mod tests {
 
     #[test]
     fn only_this_servers_own_address_is_a_host() {
-        assert!(own_host(Some("127.0.0.1:8882"), 8882));
-        assert!(own_host(Some("localhost:8882"), 8882));
-        assert!(!own_host(Some("evil.example:8882"), 8882));
-        assert!(!own_host(Some("127.0.0.1:8881"), 8882));
-        assert!(!own_host(None, 8882));
+        assert!(own_host(Some("127.0.0.1:8401"), 8401));
+        assert!(own_host(Some("localhost:8401"), 8401));
+        assert!(!own_host(Some("evil.example:8401"), 8401));
+        assert!(!own_host(Some("127.0.0.1:8402"), 8401));
+        assert!(!own_host(None, 8401));
     }
 }

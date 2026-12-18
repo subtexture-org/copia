@@ -1,7 +1,8 @@
 //! coquette: puts stills, videos and imported pictures on Horae's queue for
 //! the soul whose session runs it, and refuses before sending if Horae does
-//! not serve that soul. Horae's address comes only from `horae_url` in
-//! `~/.config/subtexture/copia/config.toml`. Deliberately no default command (per goodlux).
+//! not serve that soul. Horae's address is `horae_url` in
+//! `~/.config/subtexture/copia/config.toml`, else `[ports] horae` in the stack's
+//! shared config.toml. Deliberately no default command (per goodlux).
 
 // Only the session-identity helpers of show.rs are used here.
 #[allow(dead_code)]
@@ -23,7 +24,7 @@ use std::time::Duration;
 
 /// What Horae records as where a direct prompt came from.
 const ORIGIN: &str = "direct-prompt";
-const DEFAULT_HORAE_PORT: u16 = 1220;
+const DEFAULT_HORAE_PORT: u16 = 7405;
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 const PICTURE_ENDINGS: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"];
 const CANON: [(&str, &str); 5] = [("Being", "&"), ("Outfit", "$"), ("Place", "@"), ("Item", ""), ("Action", "")];
@@ -42,13 +43,13 @@ struct Cli {
     ///
     /// After a send, coquette tells CoPIA on this port what was sent, for the
     /// shared screen. If CoPIA is not running, the send still happens.
-    #[arg(long, global = true, default_value_t = places::port("copia", 8882))]
+    #[arg(long, global = true, default_value_t = places::port("copia", 8401))]
     port: u16,
     #[command(subcommand)]
     cmd: Cmd,
 }
 
-const AFTER: &str = "The first word is the command, always. With none, nothing is sent.\n\n  coquette image \"<words>\"                          a still, rendered exactly as written\n  coquette image --shotlist <Copia/Shotlist/x.md>   every line, into the shot list's set\n  coquette video \"<words>\" --source-img-id <id>     a 12-second video from one still\n  coquette image \"<words>\" --source-img-id <id>     a new still built on one in Pan\n  coquette import <file or address>                 one picture, into imported (+ any --set-id)\n\n-h gives one line per option; --help explains each one.\nText that starts with a dash goes after a bare --.\nHorae's address is read from ~/.config/copia/config.toml (horae_url).";
+const AFTER: &str = "The first word is the command, always. With none, nothing is sent.\n\n  coquette image \"<words>\"                          a still, rendered exactly as written\n  coquette image --shotlist <Copia/Shotlist/x.md>   every line, into the shot list's set\n  coquette video \"<words>\" --source-img-id <id>     a 12-second video from one still\n  coquette image \"<words>\" --source-img-id <id>     a new still built on one in Pan\n  coquette import <file or address>                 one picture, into imported (+ any --set-id)\n\n-h gives one line per option; --help explains each one.\nText that starts with a dash goes after a bare --.\nHorae's address: horae_url in ~/.config/subtexture/copia/config.toml, else [ports] horae in ~/.config/subtexture/config.toml.";
 
 #[derive(Subcommand, Debug)]
 enum Cmd {

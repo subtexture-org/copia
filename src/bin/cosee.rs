@@ -17,8 +17,8 @@ use clap::{Parser, Subcommand};
 #[command(name = "cosee", about = "The soul's eye, and its hand on the screen it shares with the person", version)]
 struct Args {
     /// The port CoPIA listens on. The default is [ports] copia in the stack's
-    /// shared config.toml, else 8882.
-    #[arg(long, default_value_t = places::port("copia", 8882), global = true)]
+    /// shared config.toml, else 8401.
+    #[arg(long, default_value_t = places::port("copia", 8401), global = true)]
     port: u16,
     #[command(subcommand)]
     cmd: Cmd,
