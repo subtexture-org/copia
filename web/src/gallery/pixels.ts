@@ -1,4 +1,4 @@
-// Copied from subtexture-ui 75cafda (web/src/sections/pan/pixels.ts, w3bl0rd); pool keyed by squaddie and id.
+// Copied from subtexture-ui (web/src/sections/pan/pixels.ts, w3bl0rd); pool keyed by squaddie and id.
 // A small pool of decoded full-size <img> elements around the current image,
 // so moving to the next one never waits on network or decode. A 1536x1536
 // image decodes to about 9 MB, so the pool stays small and evicts oldest first.

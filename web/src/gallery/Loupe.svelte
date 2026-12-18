@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Copied from subtexture-ui 75cafda (web/src/sections/pan/Loupe.svelte, w3bl0rd), without its overlays.
+  // Copied from subtexture-ui (web/src/sections/pan/Loupe.svelte, w3bl0rd), without its overlays.
   // One image, as large as the stage allows. A file that will not decode as an
   // image is tried as video (a Pan store holds both). Images come pre-decoded
   // from pixels.ts; until one arrives, its thumbnail shows scaled up.

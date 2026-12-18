@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Copied from subtexture-ui 75cafda (web/src/sections/pan/Badge.svelte, w3bl0rd). Unchanged.
+  // Copied from subtexture-ui (web/src/sections/pan/Badge.svelte, w3bl0rd). Unchanged.
   // Stars and flag over an image, Lightroom's way: a white flag is a pick, a
   // black flag a reject, no flag is neither. Nothing is drawn for an image
   // nobody has marked, so marks stand out against the many that are not.

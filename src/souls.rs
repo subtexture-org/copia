@@ -134,12 +134,12 @@ mod tests {
     fn a_soul_is_found_by_first_commit_or_username_and_never_by_display_name() {
         let list = r#"{"agents":[
             {"genesis":"0123456789abcdef0123456789abcdef01234567","name":"s0ul0n3","username":"s0ul0n3"},
-            {"genesis":"700c5bd4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"lUX"}]}"#;
+            {"genesis":"fedcba9876543210fedcba9876543210fedcba98","name":"s0ultw0"}]}"#;
         let me = ("0123456789abcdef0123456789abcdef01234567".to_string(), "s0ul0n3".to_string());
         assert_eq!(find_in(list, "s0ul0n3"), Some(Some(me.clone())));
         assert_eq!(find_in(list, "0123456789abcdef0123456789abcdef01234567"), Some(Some(me)));
         // A display name is not an identity: two repos have shared one before.
-        assert_eq!(find_in(list, "lUX"), Some(None));
+        assert_eq!(find_in(list, "s0ultw0"), Some(None));
         assert_eq!(find_in(list, ""), Some(None));
         assert!(find_in("not json", "x").is_none());
     }
