@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Copied from subtexture-ui 75cafda (web/src/sections/pan/Grid.svelte, w3bl0rd); list and thumbnails via ./api.
+  // Copied from subtexture-ui (web/src/sections/pan/Grid.svelte, w3bl0rd); list and thumbnails via ./api.
   // Every image of the set as a thumbnail, newest first. A set can be 200,000
   // images, so only rows on screen (plus a margin) exist as elements; one tall
   // empty box gives the scrollbar its length.
