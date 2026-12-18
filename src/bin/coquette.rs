@@ -770,7 +770,7 @@ fn front(text: &str, key: &str) -> Option<String> {
 
 async fn status() -> Result<(), String> {
     let to = Horae::for_me().await?;
-    let ask = to.http.get(format!("{}/horae/{}/{}/queue", to.base, to.org, to.store));
+    let ask = to.http.get(format!("{}/horae/{}/{}/queue", to.base, to.org, to.store)).bearer_auth(&to.token);
     let r = ask.send().await.map_err(|e| format!("Horae at {} did not answer: {e}", to.base))?;
     let code = r.status();
     let body: Value = r.json().await.unwrap_or(Value::Null);
@@ -801,7 +801,7 @@ impl Horae {
         let (soul, token) = show::me().await.map_err(|e| format!("{e}. coquette sends for the soul whose session runs it, and this is not one."))?;
         let base = horae_url()?;
         let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(3)).timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
-        let listed = http.get(format!("{base}/horae/stores")).send().await.map_err(|e| format!("Horae at {base} did not answer: {e}"))?;
+        let listed = http.get(format!("{base}/horae/stores")).bearer_auth(&token).send().await.map_err(|e| format!("Horae at {base} did not answer: {e}"))?;
         if !listed.status().is_success() {
             return Err(format!("{base} answered {} to /horae/stores, so it is not the Horae this tool sends to. Nothing was sent.", listed.status()));
         }
