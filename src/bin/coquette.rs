@@ -25,6 +25,7 @@ use std::time::Duration;
 /// What Horae records as where a direct prompt came from.
 const ORIGIN: &str = "direct-prompt";
 const DEFAULT_HORAE_PORT: u16 = 7405;
+const DEFAULT_PUNCTUM_PORT: u16 = 7404;
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 const PICTURE_ENDINGS: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"];
 const CANON: [(&str, &str); 5] = [("Being", "&"), ("Outfit", "$"), ("Place", "@"), ("Item", ""), ("Action", "")];
@@ -49,7 +50,7 @@ struct Cli {
     cmd: Cmd,
 }
 
-const AFTER: &str = "The first word is the command, always. With none, nothing is sent.\n\n  coquette image \"<words>\"                          a still, rendered exactly as written\n  coquette image --shotlist <Copia/Shotlist/x.md>   every line, into the shot list's set\n  coquette video \"<words>\" --source-img-id <id>     a 12-second video from one still\n  coquette image \"<words>\" --source-img-id <id>     a new still built on one in Pan\n  coquette import <file or address>                 one picture, into imported (+ any --set-id)\n\n-h gives one line per option; --help explains each one.\nText that starts with a dash goes after a bare --.\nHorae's address: horae_url in ~/.config/subtexture/copia/config.toml, else [ports] horae in ~/.config/subtexture/config.toml.";
+const AFTER: &str = "The first word is the command, always. With none, nothing is sent.\n\n  coquette image \"<words>\"                          a still, rendered exactly as written\n  coquette image \"<words>\" --steer punctum:0.20     a still steered along Punctum axes\n  coquette image --shotlist <Copia/Shotlist/x.md>   every line, into the shot list's set\n  coquette video \"<words>\" --source-img-id <id>     a 12-second video from one still\n  coquette image \"<words>\" --source-img-id <id>     a new still built on one in Pan\n  coquette import <file or address>                 one picture, into imported (+ any --set-id)\n\n-h gives one line per option; --help explains each one.\nText that starts with a dash goes after a bare --.\nHorae's address: horae_url in ~/.config/subtexture/copia/config.toml, else [ports] horae in ~/.config/subtexture/config.toml.";
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
@@ -155,6 +156,28 @@ struct Shots {
     /// Only with --source-img-id.
     #[arg(long)]
     denoising_strength: Option<f64>,
+    /// Steer Krea2 generation along one or more Punctum axes (Plato's Compass).
+    ///
+    /// Examples: `--steer punctum`, `--steer punctum:0.20`, or
+    /// `--steer punctum:0.15,aesthetic:0.10,weirdness:0.05`. Works with inline
+    /// shots and with --shotlist.
+    #[arg(long, conflicts_with = "steer_set", help_heading = "Punctum steering")]
+    steer: Option<String>,
+    /// Which Punctum judge store to steer by: `<org>/<store>` or `<store>`.
+    ///
+    /// Bare `<store>` resolves under this soul's squad. When omitted, uses the
+    /// richest fitted judge store in this squad.
+    #[arg(long, requires = "steer", help_heading = "Punctum steering")]
+    steer_judge: Option<String>,
+    /// Steer Krea2 on the fly from a Pan ImageSet (`<org>/<store>/<set>` or `<set>`).
+    ///
+    /// Builds a concept direction from the set's images vs the corpus mean via
+    /// the cached universal Krea2 bridge.
+    #[arg(long, conflicts_with = "steer", help_heading = "Punctum steering")]
+    steer_set: Option<String>,
+    /// Steering strength override in radians (-0.50 to 0.50; default 0.20).
+    #[arg(long, allow_hyphen_values = true, help_heading = "Punctum steering")]
+    steer_eta: Option<f32>,
     /// Show what would be sent, and send nothing: one line per shot, then the count.
     #[arg(long, short = 'n')]
     dry_run: bool,
@@ -319,9 +342,13 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
     if video {
         return clips(cli, s, shotlist.as_deref().unwrap_or_default(), &lines).await;
     }
-    let render = render_for(s)?;
+    let mut render = render_for(s)?;
     if (s.size.is_some() || s.aspect.is_some()) && lines.iter().any(|l| l.source.is_some()) {
         return Err("--size and --aspect cannot be used with a shot list that has lines starting from a picture: those keep the picture's own shape. Nothing was sent.".into());
+    }
+    let steer_info = resolve_steering(s).await?;
+    if let Some(ref st) = steer_info {
+        render.insert("alwayson_scripts".into(), st.alwayson_scripts.clone());
     }
     let own = shotlist.as_deref().map(shotlist_set);
     let mut set_ids = sets(own.as_deref(), &s.set_id);
@@ -355,6 +382,12 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
     }
     if let Some(sl) = &shotlist {
         head.push_str(&format!("  (shotlist: {sl} → bulk lane)"));
+    }
+    if let Some(ref st) = steer_info {
+        head.push_str(&format!(
+            "  (steer: {} eta={:.2} via {} [{}])",
+            st.axes_spec, st.eta, st.judge, st.steer_digest
+        ));
     }
     let start = s.source_img_id.as_deref().map(show::pan_id);
     let bodies: Vec<Value> = lines
@@ -504,6 +537,12 @@ fn render_for(s: &Shots) -> Result<Map<String, Value>, String> {
     }
     if s.denoising_strength.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
         return Err("--denoising-strength wants 0.0 to 1.0. Nothing was sent.".into());
+    }
+    if s.steer_eta.is_some() && s.steer.is_none() && s.steer_set.is_none() {
+        return Err("--steer-eta needs --steer or --steer-set. Nothing was sent.".into());
+    }
+    if s.steer_eta.is_some_and(|v| !v.is_finite() || !(-0.50..=0.50).contains(&v)) {
+        return Err("--steer-eta wants -0.50 to 0.50 radians. Nothing was sent.".into());
     }
     let mut r = Map::new();
     if let Some(size) = &s.size {
@@ -887,6 +926,188 @@ fn horae_url() -> Result<String, String> {
     }
 }
 
+fn punctum_url() -> Result<String, String> {
+    let default = || places::local("punctum", DEFAULT_PUNCTUM_PORT);
+    let file = places::config_file()?;
+    let text = match std::fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(default()),
+        Err(e) => return Err(format!("could not read {}: {e}", file.display())),
+    };
+    let config: toml::Table = text.parse().map_err(|e| format!("{} is not valid TOML: {e}", file.display()))?;
+    match config.get("punctum_url") {
+        None => Ok(default()),
+        Some(toml::Value::String(u)) if !u.trim().is_empty() => Ok(u.trim().trim_end_matches('/').to_string()),
+        Some(other) => Err(format!("punctum_url in {} must be an address in quotes, not {other}", file.display())),
+    }
+}
+
+struct ResolvedSteer {
+    judge: String,
+    axes_spec: String,
+    eta: f64,
+    steer_digest: String,
+    alwayson_scripts: Value,
+}
+
+fn parse_judge_spec(given: &str, default_org: Option<&str>) -> Result<(String, String), String> {
+    let trimmed = given.trim().trim_matches('/');
+    if let Some((org, store)) = trimmed.split_once('/') {
+        if org.trim().is_empty() || store.trim().is_empty() || store.contains('/') {
+            return Err(format!("--steer-judge wants <org>/<store> or <store>, got {given:?}"));
+        }
+        return Ok((org.trim().to_string(), store.trim().to_string()));
+    }
+    if trimmed.is_empty() {
+        return Err("--steer-judge must not be empty".into());
+    }
+    let org = default_org.ok_or_else(|| {
+        format!("--steer-judge {given:?} has no org prefix and this session is not inside a squad repo; pass <org>/<store>")
+    })?;
+    Ok((org.to_string(), trimmed.to_string()))
+}
+
+fn parse_steer_set_spec(given: &str, default_org_store: Option<(&str, &str)>) -> Result<String, String> {
+    let trimmed = given.trim().trim_matches('/');
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    match parts.as_slice() {
+        [org, store, set_id] if !org.is_empty() && !store.is_empty() && !set_id.is_empty() => {
+            Ok(format!("{org}/{store}/{set_id}"))
+        }
+        [set_id] if !set_id.is_empty() => {
+            let (org, store) = default_org_store.ok_or_else(|| {
+                format!("--steer-set {given:?} needs <org>/<store>/<set> outside a soul repo")
+            })?;
+            Ok(format!("{org}/{store}/{set_id}"))
+        }
+        _ => Err(format!("--steer-set wants <org>/<store>/<set> or <set>, got {given:?}")),
+    }
+}
+
+async fn resolve_steering(s: &Shots) -> Result<Option<ResolvedSteer>, String> {
+    if s.steer.is_none() && s.steer_set.is_none() {
+        return Ok(None);
+    }
+    let base = punctum_url()?;
+    let http = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let token = show::me().await.ok().map(|(_, t)| t);
+    let me_org_store = squad_and_username().await.ok();
+
+    let resp = if let Some(ref set_raw) = s.steer_set {
+        let set_spec = parse_steer_set_spec(
+            set_raw,
+            me_org_store.as_ref().map(|(o, u)| (o.as_str(), u.as_str())),
+        )?;
+        let mut payload = Map::new();
+        payload.insert("positiveSet".into(), json!(set_spec));
+        if let Some(eta) = s.steer_eta {
+            payload.insert("eta".into(), json!(eta));
+        }
+        let mut req = http.post(format!("{base}/punctum/krea2/steer-from-set")).json(&payload);
+        if let Some(ref tok) = token {
+            req = req.bearer_auth(tok);
+        }
+        req.send()
+            .await
+            .map_err(|e| format!("Punctum at {base} did not answer: {e}. Nothing was sent."))?
+    } else {
+        let axes = s.steer.as_deref().unwrap_or("punctum");
+        let (org, store) = if let Some(ref judge_raw) = s.steer_judge {
+            parse_judge_spec(judge_raw, me_org_store.as_ref().map(|(o, _)| o.as_str()))?
+        } else {
+            pick_default_steer_judge(&http, &base, token.as_deref(), me_org_store.as_ref().map(|(o, _)| o.as_str())).await?
+        };
+        let mut query: Vec<(&str, String)> = vec![("axes", axes.to_string())];
+        if let Some(eta) = s.steer_eta {
+            query.push(("eta", format!("{eta}")));
+        }
+        let mut req = http
+            .get(format!("{base}/punctum/{org}/{store}/krea2/steer"))
+            .query(&query);
+        if let Some(ref tok) = token {
+            req = req.bearer_auth(tok);
+        }
+        req.send()
+            .await
+            .map_err(|e| format!("Punctum at {base} did not answer: {e}. Nothing was sent."))?
+    };
+
+    let code = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !code.is_success() {
+        return Err(format!("Punctum steering failed ({code}): {}. Nothing was sent.", short(&text, 400)));
+    }
+    let val: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("Punctum returned unreadable steering payload: {e}. Nothing was sent."))?;
+    let alwayson_scripts = val
+        .get("alwaysonScripts")
+        .cloned()
+        .filter(|v| v.is_object())
+        .ok_or_else(|| "Punctum steering response missing alwaysonScripts. Nothing was sent.".to_string())?;
+    Ok(Some(ResolvedSteer {
+        judge: val.get("judge").and_then(|v| v.as_str()).unwrap_or("unknown").to_string(),
+        axes_spec: val.get("axesSpec").and_then(|v| v.as_str()).unwrap_or("punctum").to_string(),
+        eta: val.get("eta").and_then(|v| v.as_f64()).unwrap_or(0.20),
+        steer_digest: val.get("steerDigest").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        alwayson_scripts,
+    }))
+}
+
+async fn pick_default_steer_judge(
+    http: &reqwest::Client,
+    base: &str,
+    token: Option<&str>,
+    preferred_org: Option<&str>,
+) -> Result<(String, String), String> {
+    let mut req = http.get(format!("{base}/punctum/stores"));
+    if let Some(tok) = token {
+        req = req.bearer_auth(tok);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Punctum at {base} did not answer: {e}. Nothing was sent."))?;
+    if !resp.status().is_success() {
+        return Err(format!("Punctum /punctum/stores answered {}. Pass --steer-judge <org>/<store>.", resp.status()));
+    }
+    let stores: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Punctum /punctum/stores unreadable: {e}"))?;
+    let list = stores
+        .as_array()
+        .or_else(|| stores.get("stores").and_then(|v| v.as_array()))
+        .ok_or_else(|| "Punctum /punctum/stores did not return a list".to_string())?;
+
+    let mut best: Option<(u64, String, String)> = None;
+    for item in list {
+        let Some(org) = item.get("org").and_then(|v| v.as_str()) else { continue };
+        let Some(store) = item.get("store").and_then(|v| v.as_str()) else { continue };
+        if let Some(pref) = preferred_org {
+            if org != pref {
+                continue;
+            }
+        }
+        let trials = item
+            .get("as_of")
+            .and_then(|a| a.get("trials"))
+            .or_else(|| item.get("trials"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        if best.as_ref().is_none_or(|(bt, _, _)| trials > *bt) {
+            best = Some((trials, org.to_string(), store.to_string()));
+        }
+    }
+    match best {
+        Some((trials, org, store)) if trials > 0 => Ok((org, store)),
+        _ => Err("no fitted Punctum judge store found; pass --steer-judge <org>/<store>".into()),
+    }
+}
+
 // ── small things ────────────────────────────────────────────────────────────
 
 fn plural(n: usize) -> &'static str {
@@ -1026,5 +1247,19 @@ mod tests {
         assert_eq!(front(t, "copia.Being.title").as_deref(), Some("Example"));
         assert_eq!(front(t, "copia.Being.id").as_deref(), Some("<copia/Being/example>"));
         assert!(front("no frontmatter", "x").is_none());
+    }
+
+    #[test]
+    fn steering_flags_validate_and_parse_specs() {
+        assert!(render_for(&shots(&["x", "--steer", "punctum:0.20"])).is_ok());
+        assert!(render_for(&shots(&["x", "--steer", "punctum:0.15,aesthetic:0.10", "--steer-eta", "0.25"])).is_ok());
+        assert!(render_for(&shots(&["x", "--steer-eta", "0.20"])).is_err());
+        assert!(render_for(&shots(&["x", "--steer", "punctum", "--steer-eta", "0.90"])).is_err());
+        assert!(Cli::try_parse_from(["coquette", "image", "x", "--steer", "punctum", "--steer-set", "s"]).is_err());
+        assert_eq!(parse_judge_spec("org/judge", None).unwrap(), ("org".into(), "judge".into()));
+        assert_eq!(parse_judge_spec("judge", Some("org")).unwrap(), ("org".into(), "judge".into()));
+        assert!(parse_judge_spec("judge", None).is_err());
+        assert_eq!(parse_steer_set_spec("org/store/cat-night", None).unwrap(), "org/store/cat-night");
+        assert_eq!(parse_steer_set_spec("cat-night", Some(("org", "store"))).unwrap(), "org/store/cat-night");
     }
 }
