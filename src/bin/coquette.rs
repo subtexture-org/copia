@@ -106,10 +106,10 @@ struct Shots {
     /// single shot joins none.
     #[arg(long)]
     set_id: Vec<String>,
-    /// Hold one seed for every shot. Not with --shotlist.
+    /// Hold one seed for every shot (including --shotlist runs).
     ///
     /// A whole number from 0 to 4294967295, or -1 to let the renderer roll
-    /// one. Use it to compare prompts with the seed held still.
+    /// one. Use it to compare prompts or steering passes with the seed held still.
     #[arg(long, allow_hyphen_values = true)]
     seed: Option<i64>,
     /// How many pictures per shot.
@@ -522,11 +522,6 @@ fn render_for(s: &Shots) -> Result<Map<String, Value>, String> {
     for (flag, v) in [("--seed", s.seed), ("--subseed", s.subseed)] {
         if v.is_some_and(|v| !(-1..=top).contains(&v)) {
             return Err(format!("{flag} wants -1 or 0..{top}"));
-        }
-        if v.is_some() && s.shotlist.is_some() {
-            return Err(format!(
-                "{flag} cannot be used with --shotlist. A shot list rolls and holds its own seed, and choosing that number is deliberately not offered yet. Type the shots instead to name the seed."
-            ));
         }
     }
     if s.source_img_id.is_some() && (s.size.is_some() || s.aspect.is_some()) {
@@ -1178,7 +1173,7 @@ mod tests {
         assert_eq!(a["batch_size"].as_u64(), Some(4));
         assert_eq!(render_for(&shots(&["x", "--seed", "-1"])).unwrap()["seed"].as_i64(), Some(-1));
         assert!(render_for(&shots(&["x", "--subseed", "5"])).is_err());
-        assert!(render_for(&shots(&["--shotlist", "list.md", "--seed", "7"])).is_err());
+        assert_eq!(render_for(&shots(&["--shotlist", "list.md", "--seed", "7"])).unwrap()["seed"].as_i64(), Some(7));
         assert!(render_for(&shots(&["x", "--variation", "1.5"])).is_err());
         assert!(render_for(&shots(&["x", "--seed", "4294967296"])).is_err());
         // A shot list rolls one seed for the whole list.
