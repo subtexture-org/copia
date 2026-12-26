@@ -178,6 +178,13 @@ struct Shots {
     /// Steering strength override in radians (-0.50 to 0.50; default 0.20).
     #[arg(long, allow_hyphen_values = true, help_heading = "Punctum steering")]
     steer_eta: Option<f32>,
+    /// Which image model renders the stills, by the name Horae knows it as.
+    ///
+    /// Left out, Horae uses its default (krea2). Passed to Horae exactly as
+    /// written; Horae refuses a name it does not know. Punctum steering works
+    /// with krea2 only.
+    #[arg(long)]
+    model: Option<String>,
     /// Show what would be sent, and send nothing: one line per shot, then the count.
     #[arg(long, short = 'n')]
     dry_run: bool,
@@ -346,6 +353,13 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
     if (s.size.is_some() || s.aspect.is_some()) && lines.iter().any(|l| l.source.is_some()) {
         return Err("--size and --aspect cannot be used with a shot list that has lines starting from a picture: those keep the picture's own shape. Nothing was sent.".into());
     }
+    let model = s.model.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    if s.model.is_some() && model.is_none() {
+        return Err("--model wants a name, such as krea2. Nothing was sent.".into());
+    }
+    if model.is_some_and(|m| m != "krea2") && (s.steer.is_some() || s.steer_set.is_some()) {
+        return Err("--steer and --steer-set work with krea2 only: leave out --model or give --model krea2. Nothing was sent.".into());
+    }
     let steer_info = resolve_steering(s).await?;
     if let Some(ref st) = steer_info {
         render.insert("alwayson_scripts".into(), st.alwayson_scripts.clone());
@@ -358,6 +372,9 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
     let n = lines.len();
 
     let mut head = format!("coquette: sending {n} still{}", plural(n));
+    if let Some(m) = model {
+        head.push_str(&format!("  (model: {m})"));
+    }
     if !set_ids.is_empty() {
         head.push_str(&format!("  (sets: {})", set_ids.join(", ")));
     }
@@ -397,6 +414,9 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
             body.insert("origin".into(), json!(ORIGIN));
             body.insert("mode".into(), json!("render_see"));
             body.insert("prompt".into(), json!(l.prompt));
+            if let Some(m) = model {
+                body.insert("model".into(), json!(m));
+            }
             if !set_ids.is_empty() {
                 body.insert("set-ids".into(), json!(set_ids));
             }
@@ -461,7 +481,7 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
 /// POST /queue (process clip). Clips are always 12 s (per goodlux). They join
 /// the list's VideoSet plus any --set-id, and link any Action on the line.
 async fn clips(cli: &Cli, s: &Shots, shotlist: &str, lines: &[Line]) -> Result<(), String> {
-    for (flag, given) in [("--size", s.size.is_some()), ("--aspect", s.aspect.is_some()), ("--batch", s.batch.is_some()), ("--variation", s.variation.is_some()), ("--subseed", s.subseed.is_some())] {
+    for (flag, given) in [("--size", s.size.is_some()), ("--aspect", s.aspect.is_some()), ("--batch", s.batch.is_some()), ("--variation", s.variation.is_some()), ("--subseed", s.subseed.is_some()), ("--model", s.model.is_some())] {
         if given {
             return Err(format!("{flag} is not used for a video shot list. Nothing was sent."));
         }
