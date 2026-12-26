@@ -138,8 +138,8 @@ struct Shots {
     size: Option<String>,
     /// The picture's shape: square, portrait or landscape. The preferred way to set size.
     ///
-    /// square is 2048x2048, portrait 1792x2304 (4:5), landscape 2304x1792
-    /// (5:4), about 4.1 million pixels, the same shapes on every model. With neither --aspect nor --size, the render
+    /// square is 1856x1856, portrait 1664x2048, landscape 2048x1664, all about
+    /// 3.4 million pixels. With neither --aspect nor --size, the render
     /// server's default is used.
     #[arg(long)]
     aspect: Option<String>,
@@ -572,9 +572,9 @@ fn render_for(s: &Shots) -> Result<Map<String, Value>, String> {
     }
     if let Some(a) = &s.aspect {
         let (w, h) = match a.as_str() {
-            "square" => (2048, 2048),
-            "portrait" => (1792, 2304),
-            "landscape" => (2304, 1792),
+            "square" => (1856, 1856),
+            "portrait" => (1664, 2048),
+            "landscape" => (2048, 1664),
             _ => return Err(format!("--aspect: unknown {a:?} (one of square, portrait, landscape)")),
         };
         if s.size.is_none() {
@@ -1180,7 +1180,7 @@ mod tests {
         let r = render_for(&shots(&["x", "--aspect", "portrait", "--size", "1024x1536"])).unwrap();
         assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(1024), Some(1536)));
         let r = render_for(&shots(&["x", "--aspect", "landscape"])).unwrap();
-        assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(2304), Some(1792)));
+        assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(2048), Some(1664)));
     }
 
     #[test]
