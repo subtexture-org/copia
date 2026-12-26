@@ -130,24 +130,17 @@ struct Shots {
     /// Without it one is rolled and printed, so a run can be repeated.
     #[arg(long, allow_hyphen_values = true, help_heading = "Batch: several pictures per shot")]
     subseed: Option<i64>,
-    /// Exact width x height. Use --aspect instead unless the size must be unusual.
+    /// The picture's shape: square, portrait or landscape.
     ///
-    /// Written like 1024x1536. Wins over --aspect. The three --aspect shapes
-    /// are the standard and the easiest to compare side by side.
-    #[arg(long)]
-    size: Option<String>,
-    /// The picture's shape: square, portrait or landscape. The preferred way to set size.
-    ///
-    /// square is 1856x1856, portrait 1664x2048, landscape 2048x1664, all about
-    /// 3.4 million pixels. With neither --aspect nor --size, the render
-    /// server's default is used.
+    /// Sent to Horae by name; Horae picks the pixel size for the model that
+    /// renders it. Without --aspect, Horae uses its default shape.
     #[arg(long)]
     aspect: Option<String>,
     /// Start from a picture already in Pan, and build on it: its Pan id.
     ///
     /// Bare or as <pan/Image/id>. The renderer works from its pixels instead
-    /// of noise. The new picture keeps the start picture's size, so --size
-    /// and --aspect are refused with it. Each new picture is linked to the
+    /// of noise. The new picture keeps the start picture's size, so --aspect
+    /// is refused with it. Each new picture is linked to the
     /// start one in Pan.
     #[arg(long)]
     source_img_id: Option<String>,
@@ -350,10 +343,14 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
         return clips(cli, s, shotlist.as_deref().unwrap_or_default(), &lines).await;
     }
     let mut render = render_for(s)?;
-    if (s.size.is_some() || s.aspect.is_some()) && lines.iter().any(|l| l.source.is_some()) {
-        return Err("--size and --aspect cannot be used with a shot list that has lines starting from a picture: those keep the picture's own shape. Nothing was sent.".into());
+    if s.aspect.is_some() && lines.iter().any(|l| l.source.is_some()) {
+        return Err("--aspect cannot be used with a shot list that has lines starting from a picture: those keep the picture's own shape. Nothing was sent.".into());
     }
     let model = s.model.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    let aspect = s.aspect.as_deref().map(str::trim).filter(|a| !a.is_empty());
+    if s.aspect.is_some() && aspect.is_none() {
+        return Err("--aspect wants a shape: square, portrait or landscape. Nothing was sent.".into());
+    }
     if s.model.is_some() && model.is_none() {
         return Err("--model wants a name, such as krea2. Nothing was sent.".into());
     }
@@ -378,8 +375,8 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
     if !set_ids.is_empty() {
         head.push_str(&format!("  (sets: {})", set_ids.join(", ")));
     }
-    if let (Some(w), Some(h)) = (render.get("width"), render.get("height")) {
-        head.push_str(&format!("  (size: {w}×{h})"));
+    if let Some(a) = &aspect {
+        head.push_str(&format!("  (aspect: {a})"));
     }
     if let Some(seed) = render.get("seed") {
         head.push_str(&format!(
@@ -416,6 +413,9 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
             body.insert("prompt".into(), json!(l.prompt));
             if let Some(m) = model {
                 body.insert("model".into(), json!(m));
+            }
+            if let Some(a) = aspect {
+                body.insert("aspect".into(), json!(a));
             }
             if !set_ids.is_empty() {
                 body.insert("set-ids".into(), json!(set_ids));
@@ -481,7 +481,7 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
 /// POST /queue (process clip). Clips are always 12 s (per goodlux). They join
 /// the list's VideoSet plus any --set-id, and link any Action on the line.
 async fn clips(cli: &Cli, s: &Shots, shotlist: &str, lines: &[Line]) -> Result<(), String> {
-    for (flag, given) in [("--size", s.size.is_some()), ("--aspect", s.aspect.is_some()), ("--batch", s.batch.is_some()), ("--variation", s.variation.is_some()), ("--subseed", s.subseed.is_some()), ("--model", s.model.is_some())] {
+    for (flag, given) in [("--aspect", s.aspect.is_some()), ("--batch", s.batch.is_some()), ("--variation", s.variation.is_some()), ("--subseed", s.subseed.is_some()), ("--model", s.model.is_some())] {
         if given {
             return Err(format!("{flag} is not used for a video shot list. Nothing was sent."));
         }
@@ -544,8 +544,8 @@ fn render_for(s: &Shots) -> Result<Map<String, Value>, String> {
             return Err(format!("{flag} wants -1 or 0..{top}"));
         }
     }
-    if s.source_img_id.is_some() && (s.size.is_some() || s.aspect.is_some()) {
-        return Err("--size and --aspect cannot be used with --source-img-id: the new picture keeps the start picture's own shape. Nothing was sent.".into());
+    if s.source_img_id.is_some() && s.aspect.is_some() {
+        return Err("--aspect cannot be used with --source-img-id: the new picture keeps the start picture's own shape. Nothing was sent.".into());
     }
     if s.denoising_strength.is_some() && s.source_img_id.is_none() {
         return Err("--denoising-strength needs --source-img-id: it says how much the start picture may change. Nothing was sent.".into());
@@ -560,28 +560,6 @@ fn render_for(s: &Shots) -> Result<Map<String, Value>, String> {
         return Err("--steer-eta wants -0.50 to 0.50 radians. Nothing was sent.".into());
     }
     let mut r = Map::new();
-    if let Some(size) = &s.size {
-        let (w, h) = size
-            .trim()
-            .split_once(['x', 'X', '×'])
-            .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
-            .filter(|(w, h)| *w > 0 && *h > 0)
-            .ok_or_else(|| format!("--size wants WxH (such as 1024x1536), got {size:?}"))?;
-        r.insert("width".into(), json!(w));
-        r.insert("height".into(), json!(h));
-    }
-    if let Some(a) = &s.aspect {
-        let (w, h) = match a.as_str() {
-            "square" => (1856, 1856),
-            "portrait" => (1664, 2048),
-            "landscape" => (2048, 1664),
-            _ => return Err(format!("--aspect: unknown {a:?} (one of square, portrait, landscape)")),
-        };
-        if s.size.is_none() {
-            r.insert("width".into(), json!(w));
-            r.insert("height".into(), json!(h));
-        }
-    }
     // One seed for the whole run: the one named, or one rolled for a shot list.
     let seed = match (s.seed, &s.shotlist) {
         (Some(v), _) => Some(v),
@@ -1177,10 +1155,9 @@ mod tests {
     #[test]
     fn nothing_rides_unless_asked_for() {
         assert!(render_for(&shots(&["x"])).unwrap().is_empty());
-        let r = render_for(&shots(&["x", "--aspect", "portrait", "--size", "1024x1536"])).unwrap();
-        assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(1024), Some(1536)));
-        let r = render_for(&shots(&["x", "--aspect", "landscape"])).unwrap();
-        assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(2048), Some(1664)));
+        // The shape goes to Horae by name, never as pixels.
+        assert!(render_for(&shots(&["x", "--aspect", "landscape"])).unwrap().is_empty());
+        assert!(Cli::try_parse_from(["coquette", "image", "x", "--size", "1024x1536"]).is_err());
     }
 
     #[test]
@@ -1234,7 +1211,6 @@ mod tests {
     fn a_start_picture_keeps_its_shape() {
         assert!(render_for(&shots(&["x", "--source-img-id", "abc", "--denoising-strength", "0.6"])).is_ok());
         assert!(render_for(&shots(&["x", "--source-img-id", "abc", "--aspect", "square"])).is_err());
-        assert!(render_for(&shots(&["x", "--source-img-id", "abc", "--size", "512x512"])).is_err());
         assert!(render_for(&shots(&["x", "--denoising-strength", "0.6"])).is_err());
         assert!(render_for(&shots(&["x", "--source-img-id", "abc", "--denoising-strength", "1.5"])).is_err());
     }
