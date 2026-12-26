@@ -135,10 +135,13 @@ struct Shots {
     /// Without it one is rolled and printed, so a run can be repeated.
     #[arg(long, allow_hyphen_values = true, help_heading = "Batch: several pictures per shot")]
     subseed: Option<i64>,
-    /// The picture's shape: square, portrait or landscape.
+    /// The picture's shape as width:height, such as 3:4, 2:3, 1:1 or 16:9, or square, portrait, landscape.
     ///
-    /// Sent to Horae by name; Horae picks the pixel size for the model that
-    /// renders it. Without --aspect, Horae uses its default shape.
+    /// Ratios are width:height, so 3:4 is taller than wide. The aliases are
+    /// square=1:1, portrait=3:4 and landscape=4:3.
+    /// The ratio goes to Horae, which picks the pixels for the model that
+    /// renders it and refuses a ratio it does not take (`coquette models`
+    /// lists them). Without --aspect, Horae uses its default shape.
     #[arg(long)]
     aspect: Option<String>,
     /// Start from a picture already in Pan, and build on it: its Pan id.
@@ -240,7 +243,7 @@ async fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "-h" || a == "--help") && args.iter().any(|a| a == "image") {
         let line = match live_models().await {
-            Ok(m) => format!("Which image model renders the stills. Horae takes: {} (default {}).", m.models.join(", "), m.default),
+            Ok(m) => format!("Which image model renders the stills. Horae takes: {} (default {}).", m.models.iter().map(|x| x.id.as_str()).collect::<Vec<_>>().join(", "), m.default),
             Err(_) => "Which image model renders the stills. Horae did not answer; `coquette models` lists them when it is up.".to_string(),
         };
         command = command.mut_subcommand("image", |c| c.mut_arg("model", |a| a.help(line.clone()).long_help(line)));
@@ -261,14 +264,14 @@ async fn run(cli: &Cli) -> Result<(), String> {
         Cmd::Video(v) => video(cli, v).await,
         Cmd::Models => {
             let m = live_models().await?;
-            println!("models (default first):");
-            for name in &m.models {
-                let sizes = m.sizes.get(name).and_then(|v| v.as_object()).map(|o| {
-                    o.iter().map(|(k, v)| format!("{k} {}", v.as_str().unwrap_or("?"))).collect::<Vec<_>>().join(", ")
-                });
-                println!("  {name}{}", sizes.map(|s| format!("   {s}")).unwrap_or_default());
+            println!("default: {}", m.default);
+            for model in &m.models {
+                println!("{}", model.id);
+                for (ratio, w, h) in &model.sizes {
+                    println!("  {ratio:>5}  {w}x{h}");
+                }
             }
-            println!("aspects: {}", m.aspects.join(", "));
+            println!("Ratios are width:height. --aspect aliases: square=1:1, portrait=3:4, landscape=4:3.");
             Ok(())
         }
         Cmd::Import(i) => {
@@ -378,9 +381,9 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
         return Err("--aspect cannot be used with a shot list that has lines starting from a picture: those keep the picture's own shape. Nothing was sent.".into());
     }
     let model = s.model.as_deref().map(str::trim).filter(|m| !m.is_empty());
-    let aspect = s.aspect.as_deref().map(str::trim).filter(|a| !a.is_empty());
+    let aspect = s.aspect.as_deref().map(str::trim).filter(|a| !a.is_empty()).map(aspect_ratio);
     if s.aspect.is_some() && aspect.is_none() {
-        return Err("--aspect wants a shape: square, portrait or landscape. Nothing was sent.".into());
+        return Err("--aspect wants a ratio such as 4:5, or square, portrait or landscape. Nothing was sent.".into());
     }
     if s.model.is_some() && model.is_none() {
         return Err("--model wants a name, such as krea2. Nothing was sent.".into());
@@ -445,7 +448,7 @@ async fn burst(cli: &Cli, s: &Shots) -> Result<(), String> {
             if let Some(m) = model {
                 body.insert("model".into(), json!(m));
             }
-            if let Some(a) = aspect {
+            if let Some(a) = &aspect {
                 body.insert("aspect".into(), json!(a));
             }
             if !set_ids.is_empty() {
@@ -934,29 +937,49 @@ async fn squad_and_username() -> Result<(String, String), String> {
 /// Horae's address: `horae_url` in CoPIA's config.toml, else this machine at
 /// `[ports] horae` from the stack's shared config.toml, else at horaed's
 /// default port. Deliberately no flag or env var (per goodlux).
-/// What Horae says it takes, from its open GET /horae/models.
+/// The ratio sent to Horae for an --aspect value. The three words are
+/// shorthand kept for skills and habits; anything else goes as written.
+fn aspect_ratio(a: &str) -> String {
+    match a.to_ascii_lowercase().as_str() {
+        "square" => "1:1".into(),
+        "portrait" => "3:4".into(),
+        "landscape" => "4:3".into(),
+        _ => a.to_string(),
+    }
+}
+
+/// One model Horae takes, with the pixels it renders each ratio at.
+struct LiveModel {
+    id: String,
+    sizes: Vec<(String, u64, u64)>,
+}
+
+/// What Horae says it takes, from its open GET /horae/image-models.
 struct LiveModels {
     default: String,
-    models: Vec<String>,
-    aspects: Vec<String>,
-    sizes: Map<String, Value>,
+    models: Vec<LiveModel>,
 }
 
 async fn live_models() -> Result<LiveModels, String> {
-    let url = format!("{}/horae/models", horae_url()?);
+    let url = format!("{}/horae/image-models", horae_url()?);
     let http = reqwest::Client::builder().connect_timeout(Duration::from_secs(2)).timeout(Duration::from_secs(4)).build().map_err(|e| e.to_string())?;
     let v: Value = http.get(&url).send().await.map_err(|e| format!("Horae did not answer at {url}: {e}"))?
         .error_for_status().map_err(|e| format!("Horae refused {url}: {e}"))?
         .json().await.map_err(|e| format!("Horae's answer from {url} was not JSON: {e}"))?;
-    let names = |k: &str| v.get(k).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default();
-    let models = names("models");
+    let models: Vec<LiveModel> = v.get("models").and_then(|m| m.as_array()).map(|a| {
+        a.iter().filter_map(|m| {
+            let id = m.get("id")?.as_str()?.to_string();
+            let sizes = m.get("sizes").and_then(|s| s.as_object()).map(|o| {
+                o.iter().filter_map(|(ratio, wh)| Some((ratio.clone(), wh.get("width")?.as_u64()?, wh.get("height")?.as_u64()?))).collect()
+            }).unwrap_or_default();
+            Some(LiveModel { id, sizes })
+        }).collect()
+    }).unwrap_or_default();
     if models.is_empty() {
         return Err(format!("Horae's answer from {url} lists no models"));
     }
     Ok(LiveModels {
-        default: v.get("default").and_then(|d| d.as_str()).unwrap_or(&models[0]).to_string(),
-        aspects: names("aspects"),
-        sizes: v.get("sizes").and_then(|s| s.as_object()).cloned().unwrap_or_default(),
+        default: v.get("default").and_then(|d| d.as_str()).unwrap_or(&models[0].id).to_string(),
         models,
     })
 }
@@ -1213,7 +1236,11 @@ mod tests {
     #[test]
     fn nothing_rides_unless_asked_for() {
         assert!(render_for(&shots(&["x"])).unwrap().is_empty());
-        // The shape goes to Horae by name, never as pixels.
+        assert_eq!(aspect_ratio("portrait"), "3:4");
+        assert_eq!(aspect_ratio("Square"), "1:1");
+        assert_eq!(aspect_ratio("landscape"), "4:3");
+        assert_eq!(aspect_ratio("16:9"), "16:9");
+        // The shape goes to Horae as a ratio, never as pixels.
         assert!(render_for(&shots(&["x", "--aspect", "landscape"])).unwrap().is_empty());
         assert!(Cli::try_parse_from(["coquette", "image", "x", "--size", "1024x1536"]).is_err());
     }
